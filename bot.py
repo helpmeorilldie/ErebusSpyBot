@@ -211,6 +211,9 @@ HI.update({
     "Payment rejected": "पेमेंट अस्वीकार हुआ", "Your payment could not be verified.": "आपका पेमेंट वेरिफ़ाई नहीं हो सका।",
     "If you think this is a mistake, contact": "अगर आपको लगता है कि यह गलती है, तो संपर्क करें",
     "Payment cancelled.": "पेमेंट रद्द किया गया।",
+    "1 Week": "1 हफ़्ता", "2 Weeks": "2 हफ़्ते", "1 Month": "1 महीना",
+    "2 Months": "2 महीने", "3 Months": "3 महीने", "Week": "हफ़्ता", "Weeks": "हफ़्ते",
+    "Month": "महीना", "Months": "महीने",
     # deleted messages + trial
     "Deleted message saver": "डिलीट मैसेज सेवर", "Access": "एक्सेस", "Saving": "सेविंग", "On": "चालू", "Off": "बंद",
     "Kept For": "रखा जाता है", "hours": "घंटे", "Active": "चालू", "Locked": "लॉक्ड", "Free Trial": "फ्री ट्रायल",
@@ -389,6 +392,9 @@ HL.update({
     "Payment rejected": "Payment reject hua", "Your payment could not be verified.": "Tumhara payment verify nahi ho paya.",
     "If you think this is a mistake, contact": "Agar lagta hai ye galti hai, to contact karo",
     "Payment cancelled.": "Payment cancel ho gaya.",
+    "1 Week": "1 Hafte", "2 Weeks": "2 Hafte", "1 Month": "1 Mahina",
+    "2 Months": "2 Mahine", "3 Months": "3 Mahine", "Week": "Hafta", "Weeks": "Hafte",
+    "Month": "Mahina", "Months": "Mahine",
     "Deleted message saver": "Delete Message Saver", "Access": "Access", "Saving": "Saving", "On": "On", "Off": "Off",
     "Kept For": "Kitne Time Tak", "hours": "ghante", "Active": "Active", "Locked": "Locked", "Free Trial": "Free Trial",
     "When someone deletes a message in your private chats, the bot sends it to you here.":
@@ -1740,7 +1746,7 @@ async def admin_revenue(callback: CallbackQuery):
         lines += [f"{r['m']} ➛ {money(r['s'])} ({r['n']})" for r in months]
     if plans:
         lines += [SEP, f"{E('star')} <b>{sc('By plan')}</b>"]
-        lines += [f"{sc(month_label(r['months']))} ➛ {r['n']} × ➛ {money(r['s'])}" for r in plans]
+        lines += [f"{sc(plan_label(r['months']))} ➛ {r['n']} × ➛ {money(r['s'])}" for r in plans]
     lines += [SEP, f"{E('lock')} {sc('Only plans users bought and you approved are counted. Premium you gave yourself is not.')}"]
     await safe_edit(callback, "\n".join(lines), admin_keyboard())
     await callback.answer()
@@ -2106,22 +2112,34 @@ async def msg_command(message: Message):
 # ----------------------------------------------------------------------------
 # Payments: plan -> custom UPI QR -> user sends screenshot -> admin approves
 # ----------------------------------------------------------------------------
-def month_label(months):
-    return f"{months} {'Month' if months == 1 else 'Months'}"
+def duration_label(days):
+    """Human label for a plan length: 7 -> '1 Week', 30 -> '1 Month', 21 -> '21 Days'."""
+    if days % 30 == 0:
+        n = days // 30
+        return f"{n} Month" if n == 1 else f"{n} Months"
+    if days % 7 == 0:
+        n = days // 7
+        return f"{n} Week" if n == 1 else f"{n} Weeks"
+    return f"{days} Days"
+
+
+def plan_label(months):
+    plan = PLANS.get(months)
+    return duration_label(plan[0]) if plan else f"{months} Month"
 
 
 def plans_text():
     lines = [bq(f"{E('pay')} {sc('Premium plans')}"), ""]
     for months, (days, price) in PLANS.items():
-        lines.append(row("star", month_label(months), f"₹{price} ➛ {days} {sc('days')}"))
+        lines.append(row("star", plan_label(months), f"₹{price} ➛ {days} {sc('days')}"))
     lines += [SEP, f"{E('bolt')} {sc('Unlimited archives on every plan.')}",
               f"{E('pay')} {sc('Select a plan to get your payment QR.')}"]
     return "\n".join(lines)
 
 
 def plans_keyboard():
-    rows = [[btn(f"{month_label(m)} · {days}d — ₹{price}", "star", callback_data=f"plan:{m}")]
-            for m, (days, price) in PLANS.items()]
+    rows = [[btn(f"{plan_label(m)} — ₹{price}", "star", callback_data=f"plan:{m}")]
+            for m, (_days, price) in PLANS.items()]
     rows.append([btn("Main Menu", "home", callback_data="home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -2164,7 +2182,7 @@ async def plan_selected(callback: CallbackQuery):
     days, price = plan
     chat = callback.message.chat.id
     caption = "\n".join([
-        bq(f"{E('pay')} {sc('Pay')} ₹{price} ➛ {sc(month_label(months))}"),
+        bq(f"{E('pay')} {sc('Pay')} ₹{price} ➛ {sc(plan_label(months))}"),
         "",
         row("bank", "UPI ID", f"<code>{esc(UPI_ID)}</code>"),
         row("money", "Amount", f"₹{price}"),
@@ -2243,7 +2261,7 @@ async def pay_screenshot(message: Message, state: FSMContext):
         "",
         row("user", "User", f"{esc(user.full_name)} ({esc(handle)})"),
         row("id", "ID", f"<code>{user.id}</code>"),
-        row("box", "Plan", f"{sc(month_label(months))} ({days} {sc('days')})"),
+        row("box", "Plan", f"{sc(plan_label(months))} ({days} {sc('days')})"),
         row("money", "Amount", f"₹{price}"),
         SEP,
         sc("Check the screenshot, then approve or reject."),
