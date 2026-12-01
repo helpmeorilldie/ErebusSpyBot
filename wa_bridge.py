@@ -465,7 +465,12 @@ async def handle_event(ev):
             elif etype == "expired":
                 await _delete_qr(uid, kind)
                 if not _quiet(uid, kind, "expired", 20):
-                    await notice(uid, f"{E('time')} {sc(TITLES[kind])} {sc('link expired. Tap Connect to try again.')}", ttl=15)
+                    if ev.get("shown"):
+                        text = f"{E('time')} {sc(TITLES[kind])} {sc('link expired. Tap Connect to try again.')}"
+                    else:
+                        text = (f"{E('err')} {sc(TITLES[kind])} {sc('could not reach WhatsApp. Wait a minute and tap Connect again.')} "
+                                f"(<code>{esc(ev.get('code'))}</code>)")
+                    await notice(uid, text, ttl=20)
 
             elif etype == "replaced":
                 if not _quiet(uid, kind, "replaced"):
