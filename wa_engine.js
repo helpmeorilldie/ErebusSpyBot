@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 'use strict';
 
 /**
@@ -23,7 +24,10 @@ const {
   downloadMediaMessage,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
+  Browsers,
 } = require('@whiskeysockets/baileys');
+
+const MAX_RETRIES = Number(process.env.WA_MAX_RETRIES || 20);
 
 /* ---------- config ---------- */
 const PORT = Number(process.env.WA_PORT || 8766);
@@ -103,6 +107,9 @@ class Slot {
     this.booting = false;
     this.pairNumber = null;
     this.pairSent = false;
+    this.announce = false;     // tell the user "linked" on the next open (set by Connect)
+    this.retries = 0;          // consecutive reconnect attempts of a linked slot
+    this.dropNotified = false; // only one "dropped" notice per outage
     this.active = 0;
     this.waiters = [];
   }
@@ -235,6 +242,7 @@ async function bootSlot(slot) {
     const sock = makeWASocket({
       version, logger: silent, auth: state,
       markOnlineOnConnect: false, syncFullHistory: false,
+      ...(Browsers ? { browser: Browsers.ubuntu('Chrome') } : {}),
     });
     slot.sock = sock;
     sock.ev.on('creds.update', saveCreds);
@@ -242,7 +250,9 @@ async function bootSlot(slot) {
     sock.ev.on('messages.upsert', a => onUpsert(slot, sock, a).catch(e => console.error(e)));
   } catch (e) {
     console.error('boot', slot.key, e);
-    setTimeout(() => bootSlot(slot), 5000);
+    slot.retries++;
+    if (slot.retries > MAX_RETRIES) { slot.sock = null; emit('gaveup', slot, { code: null }); }
+    else setTimeout(() => bootSlot(slot), Math.min(60000, 2000 * 2 ** Math.min(slot.retries, 6)));
   } finally {
     slot.booting = false;
   }
@@ -252,9 +262,10 @@ async function sendPairCode(slot, sock) {
   if (slot.pairSent) return;
   slot.pairSent = true;
   try {
-    if (sock.authState?.creds?.registered) return;
+    if (sock.authState?.creds?.me) return; // already linked
     const raw = await sock.requestPairingCode(slot.pairNumber);
-    emit('paircode', slot, { code: String(raw).match(/.{1,4}/g).join('-') });
+    // the code belongs to THIS socket: it is only valid while this socket stays alive
+    emit('paircode', slot, { code: String(raw).match(/.{1,4}/g).join('-'), number: slot.pairNumber });
   } catch (e) {
     slot.pairNumber = null;
     slot.pairSent = false;
@@ -283,11 +294,17 @@ async function onConn(slot, sock, { connection, lastDisconnect, qr }) {
     db.slots[slot.key] = slot.jid;
     saveDb();
     slot.qrSig = null;
-    emit('linked', slot, { jid: slot.jid });
+    slot.retries = 0;
+    if (slot.announce) { slot.announce = false; slot.dropNotified = false; emit('linked', slot, { jid: slot.jid }); }
+    else if (slot.dropNotified) { slot.dropNotified = false; emit('restored', slot); }
   }
   if (connection === 'close') {
     slot.connected = false;
     const code = lastDisconnect?.error?.output?.statusCode;
+    const linked = Boolean(sock.authState?.creds?.me);
+    console.error(`[${slot.key}] connection closed, code=${code}, linked=${linked}`);
+
+    // WhatsApp ended the session on purpose
     if (code === DisconnectReason.loggedOut) {
       slot.sock = null;
       try { fs.rmSync(slot.authDir, { recursive: true, force: true }); } catch {}
@@ -296,8 +313,36 @@ async function onConn(slot, sock, { connection, lastDisconnect, qr }) {
       emit('loggedout', slot);
       return;
     }
-    if (code !== DisconnectReason.restartRequired) emit('dropped', slot);
-    setTimeout(() => { if (slot.sock === sock) bootSlot(slot); }, code === DisconnectReason.restartRequired ? 1000 : 4000);
+    // the same link is open somewhere else (e.g. the bot running twice): do not fight over it
+    if (code === DisconnectReason.connectionReplaced) {
+      slot.sock = null;
+      slot.pairNumber = null;
+      emit('replaced', slot);
+      return;
+    }
+    // never finished linking (QR/code expired or the user walked away): stop, do not loop
+    if (!linked && code !== DisconnectReason.restartRequired) {
+      slot.sock = null;
+      slot.pairNumber = null;
+      slot.qrSig = null;
+      try { fs.rmSync(slot.authDir, { recursive: true, force: true }); } catch {}
+      emit('expired', slot, { code: code ?? null });
+      return;
+    }
+    // a linked slot lost its connection: retry with a growing delay, tell the user once
+    if (code === DisconnectReason.restartRequired) {
+      setTimeout(() => { if (slot.sock === sock) bootSlot(slot); }, 1000);
+      return;
+    }
+    slot.retries++;
+    if (slot.retries > MAX_RETRIES) {
+      slot.sock = null;
+      emit('gaveup', slot, { code: code ?? null });
+      return;
+    }
+    if (!slot.dropNotified) { slot.dropNotified = true; emit('dropped', slot, { code: code ?? null }); }
+    const delay = Math.min(60000, 2000 * 2 ** Math.min(slot.retries, 6));
+    setTimeout(() => { if (slot.sock === sock) bootSlot(slot); }, delay);
   }
 }
 
@@ -476,8 +521,12 @@ const routes = {
     const s = parseSlot(body);
     if (s.connected) return { ok: false, error: 'already' };
     const num = String(body.number || '').replace(/\D/g, '');
-    s.pairNumber = body.mode === 'phone' && num ? num : null;
+    if (body.mode === 'phone' && (num.length < 8 || num.length > 15)) return { ok: false, error: 'badnumber' };
+    s.pairNumber = body.mode === 'phone' ? num : null;
     s.qrSig = null;
+    s.announce = true;
+    s.retries = 0;
+    s.dropNotified = false;
     bootSlot(s).catch(() => {});
     return { ok: true };
   },
