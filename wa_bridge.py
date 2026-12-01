@@ -7,7 +7,7 @@ starts and supervises. The two talk over localhost only:
     Python  --HTTP-->  wa_engine.js     (connect, logout, commands, access list, state)
     Python  <--HTTP--  wa_engine.js     (qr, pair code, linked, saved media, warnings)
 
-Hook-up (already done in bot_with_whatsapp.py):
+Hook-up (already done in bot.py):
     import wa_bridge
     wa_bridge.setup(dp, SimpleNamespace(...helpers...))   # before start_polling
     await wa_bridge.start()                               # inside main()
@@ -59,7 +59,19 @@ MAX_CUSTOM = 2
 router = Router(name="whatsapp")
 H = None            # helpers handed over by the main bot (see setup)
 _QR = {}            # (uid, kind) -> (chat_id, message_id) of the QR picture on screen
+_CODE = {}          # (uid, kind) -> message_id of the pair-code message on screen
+_LAST = {}          # (uid, kind, event) -> time of the last notice, to stop any spam
 _TASKS = set()
+
+
+def _quiet(uid, kind, event, seconds=600):
+    """True if the same notice was already sent recently (so we stay silent)."""
+    now = time.monotonic()
+    key = (uid, kind, event)
+    if now - _LAST.get(key, -1e9) < seconds:
+        return True
+    _LAST[key] = now
+    return False
 
 
 class WaFlow(StatesGroup):
@@ -275,7 +287,7 @@ async def wa_callback(cb: CallbackQuery, state: FSMContext):
         if st["slots"][kind]["connected"]:
             return await cb.answer(sc("already linked"), show_alert=True)
         await H.ask(cb, state, WaFlow.number,
-                    f"{E('plus')} {sc('Send your WhatsApp number with country code, digits only.')}\n"
+                    f"{E('plus')} {sc('Send the WhatsApp number you want to link, country code first, digits only (no + or spaces).')}\n"
                     f"{sc('Example:')} <code>919999999999</code>")
         return await state.update_data(kind=kind)
     if act == "out" and kind:
@@ -317,6 +329,9 @@ async def got_number(message: Message, state: FSMContext):
     num = re.sub(r"\D", "", message.text or "")
     if not 8 <= len(num) <= 15:
         return await H.flow_retry(message, sc("Bad number, include the country code."))
+    if len(num) == 10 and num[0] in "6789":
+        return await H.flow_retry(
+            message, sc("That number has no country code. For India put 91 in front, like 91") + num)
     kind = (await state.get_data()).get("kind")
     if kind not in KINDS:
         return await H.flow_cancel(message, state)
@@ -428,15 +443,41 @@ async def handle_event(ev):
 
             elif etype == "paircode":
                 await _delete_qr(uid, kind)
-                await notice(
+                old = _CODE.pop((uid, kind), None)
+                if old:
+                    try:
+                        await H.bot.delete_message(uid, old)
+                    except Exception:
+                        pass
+                m = await notice(
                     uid,
-                    f"{E('lock')} <b>{sc('pair code')}</b> ➛ <code>{esc(ev.get('code', ''))}</code>\n\n"
-                    f"{E('info')} {sc('WhatsApp → Linked devices → Link a device → Link with phone number instead, then enter this code')}",
-                    ttl=180)
+                    f"{E('lock')} <b>{sc('pair code')}</b> ➛ <code>{esc(ev.get('code', ''))}</code>\n"
+                    f"{E('user')} {sc('for number')} <code>+{esc(ev.get('number', ''))}</code>\n\n"
+                    f"{E('info')} {sc('WhatsApp → Linked devices → Link a device → Link with phone number instead, then enter this code. It works for about 2 minutes, use only the newest code.')}",
+                    ttl=120)
+                if m:
+                    _CODE[(uid, kind)] = m.message_id
 
             elif etype == "pairfail":
                 await notice(uid, f"{E('err')} {sc('pairing failed')}: {esc(ev.get('error', ''))}\n"
-                                  f"{sc('showing a QR instead')}", ttl=15)
+                                  f"{sc('Tap Connect and try again.')}", ttl=15)
+
+            elif etype == "expired":
+                await _delete_qr(uid, kind)
+                if not _quiet(uid, kind, "expired", 20):
+                    await notice(uid, f"{E('time')} {sc(TITLES[kind])} {sc('link expired. Tap Connect to try again.')}", ttl=15)
+
+            elif etype == "replaced":
+                if not _quiet(uid, kind, "replaced"):
+                    await notice(uid, f"{E('warn')} {sc(TITLES[kind])} {sc('was opened somewhere else. Make sure the bot is not running twice, then tap Connect.')}", ttl=20)
+
+            elif etype == "gaveup":
+                if not _quiet(uid, kind, "gaveup", 3600):
+                    await notice(uid, f"{E('err')} {sc(TITLES[kind])} {sc('could not reconnect. Tap Connect to retry.')} "
+                                      f"(<code>{esc(ev.get('code'))}</code>)", ttl=30)
+
+            elif etype == "restored":
+                await notice(uid, f"{E('ok')} {sc(TITLES[kind])} {sc('is back online')}", ttl=8)
 
             elif etype == "linked":
                 await _delete_qr(uid, kind)
@@ -445,7 +486,9 @@ async def handle_event(ev):
                              ttl=30, reply_markup=slot_panel(st, kind) if st else None)
 
             elif etype == "dropped":
-                await notice(uid, f"{E('warn')} {sc(TITLES[kind])} {sc('dropped, retrying')}", ttl=8)
+                if not _quiet(uid, kind, "dropped"):
+                    await notice(uid, f"{E('warn')} {sc(TITLES[kind])} {sc('dropped, retrying')} "
+                                      f"(<code>{esc(ev.get('code'))}</code>)", ttl=10)
 
             elif etype == "loggedout":
                 await _delete_qr(uid, kind)
