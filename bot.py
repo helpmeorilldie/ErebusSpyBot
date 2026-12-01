@@ -103,8 +103,6 @@ UPI_ID = os.getenv("UPI_ID", "Ahmadammar@fam")
 UPI_NAME = os.getenv("UPI_NAME", "Erebus Premium")
 PLANS = {1: (7, 29), 2: (14, 39), 3: (30, 49)}
 MAX_PENDING_PAYMENTS = 3  # per user, stops screenshot spam
-RENEW_REMIND_DAYS = 3     # remind this many days before premium ends
-RENEW_REMIND_HOURS = float(os.getenv("RENEW_REMIND_HOURS", "3"))
 
 # Animated / custom emojis (optional). IDs are stored in this file, see /emojis.
 EMOJI_FILE = Path(os.getenv("EMOJI_FILE", "emoji_ids.json"))
@@ -216,17 +214,6 @@ HI.update({
     "1 Week": "1 हफ़्ता", "2 Weeks": "2 हफ़्ते", "1 Month": "1 महीना",
     "2 Months": "2 महीने", "3 Months": "3 महीने", "Week": "हफ़्ता", "Weeks": "हफ़्ते",
     "Month": "महीना", "Months": "महीने",
-    # promos
-    "Redeem Code": "कोड लगाएँ", "Promo code": "प्रोमो कोड", "Send your promo code.": "अपना प्रोमो कोड भेजें।",
-    "Code applied": "कोड लग गया", "Code not found.": "कोड नहीं मिला।", "This code has expired.": "यह कोड खत्म हो गया।",
-    "This code is used up.": "यह कोड पूरा इस्तेमाल हो गया।", "You already used this code.": "आप यह कोड पहले इस्तेमाल कर चुके हैं।",
-    "This code is not valid for that plan.": "यह कोड उस प्लान के लिए नहीं है।", "Remove Code": "कोड हटाएँ",
-    "You save": "आप बचाते हैं", "Promo codes": "प्रोमो कोड", "No promo codes yet.": "अभी कोई प्रोमो कोड नहीं।",
-    # renew reminders
-    "Premium expiring soon": "प्रीमियम जल्द खत्म हो रहा है", "Renew Now": "अभी रिन्यू करें",
-    "Your premium ends on": "आपका प्रीमियम खत्म होगा",
-    "After that your daily limit and premium features go back to free.":
-        "उसके बाद आपकी डेली लिमिट और प्रीमियम फ़ीचर फ्री पर वापस चले जाएंगे।",
     # deleted messages + trial
     "Deleted message saver": "डिलीट मैसेज सेवर", "Access": "एक्सेस", "Saving": "सेविंग", "On": "चालू", "Off": "बंद",
     "Kept For": "रखा जाता है", "hours": "घंटे", "Active": "चालू", "Locked": "लॉक्ड", "Free Trial": "फ्री ट्रायल",
@@ -281,10 +268,6 @@ HI.update({
     "Away mode is on": "अवे मोड चालू", "Away mode is off.": "अवे मोड बंद।", "until": "तक",
     "This chat uses your default away message.": "यह चैट आपका डिफ़ॉल्ट अवे मैसेज इस्तेमाल करेगी।",
     "Away message for": "अवे मैसेज इसके लिए",
-    "Offline": "ऑफलाइन", "Online": "ऑनलाइन", "You are": "आप हैं", "Offline After": "ऑफलाइन होने का समय",
-    "The saved message is only sent while you are offline.": "सेव किया हुआ मैसेज सिर्फ़ तब भेजा जाता है जब आप ऑफलाइन हों।",
-    "In a chat .afk works anytime, only for that chat.": "किसी चैट में .afk कभी भी काम करता है, सिर्फ़ उसी चैट के लिए।",
-    "This chat is back to normal.": "यह चैट सामान्य हो गई।",
     # tools
     "Everything here works inside your own chats through your Business account.":
         "यहाँ सब कुछ आपके बिज़नेस अकाउंट से आपकी अपनी चैट्स में काम करता है।",
@@ -412,15 +395,6 @@ HL.update({
     "1 Week": "1 Hafte", "2 Weeks": "2 Hafte", "1 Month": "1 Mahina",
     "2 Months": "2 Mahine", "3 Months": "3 Mahine", "Week": "Hafta", "Weeks": "Hafte",
     "Month": "Mahina", "Months": "Mahine",
-    "Redeem Code": "Code Lagao", "Promo code": "Promo Code", "Send your promo code.": "Apna promo code bhejo.",
-    "Code applied": "Code lag gaya", "Code not found.": "Code nahi mila.", "This code has expired.": "Ye code khatam ho gaya.",
-    "This code is used up.": "Ye code poora use ho gaya.", "You already used this code.": "Tum ye code pehle use kar chuke ho.",
-    "This code is not valid for that plan.": "Ye code us plan ke liye nahi hai.", "Remove Code": "Code Hatao",
-    "You save": "Tum bachate ho", "Promo codes": "Promo Codes", "No promo codes yet.": "Abhi koi promo code nahi.",
-    "Premium expiring soon": "Premium jald khatam ho raha hai", "Renew Now": "Abhi Renew Karo",
-    "Your premium ends on": "Tumhara premium khatam hoga",
-    "After that your daily limit and premium features go back to free.":
-        "Uske baad tumhari daily limit aur premium features free par wapas chale jayenge.",
     "Deleted message saver": "Delete Message Saver", "Access": "Access", "Saving": "Saving", "On": "On", "Off": "Off",
     "Kept For": "Kitne Time Tak", "hours": "ghante", "Active": "Active", "Locked": "Locked", "Free Trial": "Free Trial",
     "When someone deletes a message in your private chats, the bot sends it to you here.":
@@ -475,10 +449,6 @@ HL.update({
     "Away mode is on": "Away mode on", "Away mode is off.": "Away mode off.", "until": "tak",
     "This chat uses your default away message.": "Ye chat tumhara default away message use karegi.",
     "Away message for": "Away message iske liye",
-    "Offline": "Offline", "Online": "Online", "You are": "Tum ho", "Offline After": "Offline Hone Ka Time",
-    "The saved message is only sent while you are offline.": "Saved message sirf tab bheja jata hai jab tum offline ho.",
-    "In a chat .afk works anytime, only for that chat.": "Kisi chat me .afk kabhi bhi chalta hai, sirf usi chat ke liye.",
-    "This chat is back to normal.": "Ye chat normal ho gayi.",
     "Everything here works inside your own chats through your Business account.":
         "Yahan sab kuch tumhare Business account se tumhari apni chats me kaam karta hai.",
     "Keyword Replies": "Keyword Replies", "Keyword replies": "Keyword Replies", "Snippets": "Snippets",
@@ -796,12 +766,11 @@ def admin_keyboard():
 #
 # users                 one row per person who started the bot
 #                       (custom_limit = per-user daily limit, NULL = default)
-# premium               premium expiry per user (reminded_for = last expiry we reminded about)
+# premium               premium expiry per user
 # business_connections  one row per connected Business account (owner_id = who owns it)
 # usage_daily           per-user, per-day counter  <- this is what the limit checks
 # archives              history of every archived file
 # payments              UPI payment requests (pending / approved / rejected)
-# promo / promo_used    discount codes and who used them
 # processed_messages    stops the same trigger being handled twice
 # broadcasts            admin broadcast history
 # triggers              custom archive commands per user (premium)
@@ -959,22 +928,6 @@ def init_db():
             ts REAL NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_calls_user ON call_log(user_id, ts);
-        CREATE TABLE IF NOT EXISTS promo (
-            code TEXT PRIMARY KEY,
-            percent INTEGER NOT NULL,
-            bonus_days INTEGER NOT NULL DEFAULT 0,
-            max_uses INTEGER NOT NULL DEFAULT 0,
-            uses INTEGER NOT NULL DEFAULT 0,
-            plan_lock INTEGER NOT NULL DEFAULT 0,
-            expires_at TEXT,
-            created_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS promo_used (
-            code TEXT NOT NULL,
-            user_id INTEGER NOT NULL,
-            used_at TEXT NOT NULL,
-            PRIMARY KEY(code, user_id)
-        );
         """)
 
         # Migration: per-user limit column for databases created by older versions.
@@ -998,10 +951,6 @@ def init_db():
         add_col("users", "save_deleted", "INTEGER NOT NULL DEFAULT 1")
         add_col("users", "tz_offset", "INTEGER NOT NULL DEFAULT 0")
         add_col("users", "trial_notified", "INTEGER NOT NULL DEFAULT 0")
-        add_col("users", "last_active", "TEXT")
-        add_col("premium", "reminded_for", "TEXT")
-        add_col("payments", "promo_code", "TEXT")
-        add_col("afk_chat", "until", "REAL")
         if add_col("users", "trial_until", "TEXT"):
             # everybody who already exists gets the free trial, starting now
             con.execute("UPDATE users SET trial_until=?", ((now() + timedelta(days=TRIAL_DAYS)).isoformat(),))
@@ -1121,8 +1070,8 @@ def grant_premium(user_id, days, extend=True):
     expiry = base + timedelta(days=days)
     with db() as con:
         con.execute(
-            "INSERT INTO premium(user_id, expires_at, reminded_for) VALUES(?,?,NULL) "
-            "ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at, reminded_for=NULL",
+            "INSERT INTO premium(user_id, expires_at) VALUES(?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at",
             (user_id, expiry.isoformat()))
     return expiry
 
@@ -1134,56 +1083,6 @@ def pending_payments(user_id=None):
         return con.execute(
             "SELECT COUNT(*) n FROM payments WHERE user_id=? AND status='pending'", (user_id,)
         ).fetchone()["n"]
-
-
-# ---- promo codes -------------------------------------------------------------------
-def promo_get(code):
-    with db() as con:
-        return con.execute("SELECT * FROM promo WHERE code=?", ((code or "").strip().upper(),)).fetchone()
-
-
-def promo_invalid_reason(row, user_id, months=None):
-    """None when the code can be used, otherwise the reason."""
-    if not row:
-        return "notfound"
-    if row["expires_at"] and datetime.fromisoformat(row["expires_at"]) <= now():
-        return "expired"
-    if row["max_uses"] and row["uses"] >= row["max_uses"]:
-        return "used_up"
-    if months is not None and row["plan_lock"] and row["plan_lock"] != months:
-        return "plan"
-    with db() as con:
-        if con.execute("SELECT 1 FROM promo_used WHERE code=? AND user_id=?",
-                       (row["code"], user_id)).fetchone():
-            return "already"
-    return None
-
-
-PROMO_ERRORS = {
-    "notfound": "Code not found.",
-    "expired": "This code has expired.",
-    "used_up": "This code is used up.",
-    "already": "You already used this code.",
-    "plan": "This code is not valid for that plan.",
-}
-
-
-def promo_claim(row, user_id):
-    with db() as con:
-        con.execute("INSERT OR IGNORE INTO promo_used(code, user_id, used_at) VALUES(?,?,?)",
-                    (row["code"], user_id, now().isoformat()))
-        con.execute("UPDATE promo SET uses=uses+1 WHERE code=?", (row["code"],))
-
-
-def promo_release(row, user_id):
-    with db() as con:
-        if con.execute("DELETE FROM promo_used WHERE code=? AND user_id=?",
-                       (row["code"], user_id)).rowcount:
-            con.execute("UPDATE promo SET uses=MAX(uses-1,0) WHERE code=?", (row["code"],))
-
-
-def promo_price(price, percent):
-    return max(1, round(price * (100 - percent) / 100))
 
 
 # ---- trial, language, links, durations (shared helpers) -----------------------------
@@ -1596,12 +1495,10 @@ class AdminFlow(StatesGroup):
     target = State()
     prem_days = State()
     reply = State()
-    promo_new = State()
 
 
 class PayFlow(StatesGroup):
     screenshot = State()
-    promo = State()
 
 
 async def admin_only(callback: CallbackQuery):
@@ -1796,7 +1693,6 @@ async def admin_stats(callback: CallbackQuery):
                                (today(),)).fetchone()["n"]
         calls = con.execute("SELECT COUNT(*) n FROM call_log WHERE ts>=?",
                             (d0.timestamp(),)).fetchone()["n"]
-        promos = con.execute("SELECT COUNT(*) n FROM promo").fetchone()["n"]
         rev_total, rev_n = _revenue(con)
         rev_today, _ = _revenue(con, d0)
         rev_month, _ = _revenue(con, d0.replace(day=1))
@@ -1811,7 +1707,6 @@ async def admin_stats(callback: CallbackQuery):
         row("title", "Joined Today", joined),
         row("camera", "Archives Today", archived),
         row("chat", "Calls Today", calls),
-        row("money", "Promo Codes", promos),
         row("pay", "Pending Payments", pending_payments()),
         SEP,
         row("money", "Revenue Total", f"{money(rev_total)} ({rev_n} {sc('sales')})"),
@@ -1839,9 +1734,6 @@ async def admin_revenue(callback: CallbackQuery):
         plans = con.execute(
             "SELECT months, COUNT(*) n, SUM(amount) s FROM payments WHERE status='approved' "
             "GROUP BY months ORDER BY months").fetchall()
-        discounted = con.execute(
-            "SELECT COUNT(*) n, COALESCE(SUM(amount),0) s FROM payments "
-            "WHERE status='approved' AND promo_code IS NOT NULL").fetchone()
 
     def line(label, pair):
         return row("money", label, f"{money(pair[0])} ({pair[1]})")
@@ -1855,7 +1747,6 @@ async def admin_revenue(callback: CallbackQuery):
     if plans:
         lines += [SEP, f"{E('star')} <b>{sc('By plan')}</b>"]
         lines += [f"{sc(plan_label(r['months']))} ➛ {r['n']} × ➛ {money(r['s'])}" for r in plans]
-    lines += [SEP, f"{E('money')} {sc('With a code')} ➛ {discounted['n']} × ➛ {money(discounted['s'])}"]
     lines += [SEP, f"{E('lock')} {sc('Only plans users bought and you approved are counted. Premium you gave yourself is not.')}"]
     await safe_edit(callback, "\n".join(lines), admin_keyboard())
     await callback.answer()
@@ -2237,42 +2128,18 @@ def plan_label(months):
     return duration_label(plan[0]) if plan else f"{months} Month"
 
 
-def plan_price(months, promo_row=None):
-    _days, price = PLANS[months]
-    return promo_price(price, promo_row["percent"]) if promo_row else price
-
-
-def plans_text(promo_row=None):
+def plans_text():
     lines = [bq(f"{E('pay')} {sc('Premium plans')}"), ""]
-    if promo_row:
-        lines.append(f"{E('party')} <b>{sc('Code applied')}</b> <code>{esc(promo_row['code'])}</code> "
-                     f"➛ {promo_row['percent']}%")
-        lines.append("")
     for months, (days, price) in PLANS.items():
-        if promo_row:
-            if promo_row["plan_lock"] and promo_row["plan_lock"] != months:
-                lines.append(row("star", plan_label(months), f"₹{price} ➛ {days} {sc('days')}"))
-            else:
-                lines.append(row("star", plan_label(months),
-                                 f"<s>₹{price}</s> ₹{plan_price(months, promo_row)} ➛ {days} {sc('days')}"))
-        else:
-            lines.append(row("star", plan_label(months), f"₹{price} ➛ {days} {sc('days')}"))
+        lines.append(row("star", plan_label(months), f"₹{price} ➛ {days} {sc('days')}"))
     lines += [SEP, f"{E('bolt')} {sc('Unlimited archives on every plan.')}",
               f"{E('pay')} {sc('Select a plan to get your payment QR.')}"]
     return "\n".join(lines)
 
 
-def plans_keyboard(promo_row=None):
-    rows = []
-    for m, (_days, price) in PLANS.items():
-        if promo_row and not (promo_row["plan_lock"] and promo_row["plan_lock"] != m):
-            rows.append([btn(f"{plan_label(m)} — ₹{plan_price(m, promo_row)}", "star", callback_data=f"plan:{m}")])
-        else:
-            rows.append([btn(f"{plan_label(m)} — ₹{price}", "star", callback_data=f"plan:{m}")])
-    if promo_row:
-        rows.append([btn("Remove Code", "err", callback_data="promoclear")])
-    else:
-        rows.append([btn("Redeem Code", "money", callback_data="promo")])
+def plans_keyboard():
+    rows = [[btn(f"{plan_label(m)} — ₹{price}", "star", callback_data=f"plan:{m}")]
+            for m, (_days, price) in PLANS.items()]
     rows.append([btn("Main Menu", "home", callback_data="home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -2300,76 +2167,26 @@ async def buy_menu(callback: CallbackQuery, state: FSMContext):
     upsert_user(callback.from_user)
     if is_banned(callback.from_user.id):
         return await callback.answer("Access disabled.", show_alert=True)
-    data = await state.get_data()
     await state.clear()
-    code = data.get("promo")
-    promo_row = promo_get(code) if code else None
-    if promo_row and promo_invalid_reason(promo_row, callback.from_user.id):
-        promo_row = None
     await sweep(callback.message.chat.id, keep=callback.message.message_id)
-    await safe_edit(callback, plans_text(promo_row), plans_keyboard(promo_row))
+    await safe_edit(callback, plans_text(), plans_keyboard())  # also swaps out the QR picture
     await callback.answer()
-
-
-@dp.callback_query(F.data == "promo")
-async def promo_prompt(callback: CallbackQuery, state: FSMContext):
-    await state.set_state(PayFlow.promo)
-    remember(await callback.message.answer(
-        f"{E('money')} {sc('Send your promo code.')}\n{sc('Send /cancel to stop.')}"))
-    await callback.answer()
-
-
-@dp.callback_query(F.data == "promoclear")
-async def promo_clear(callback: CallbackQuery, state: FSMContext):
-    data = await state.get_data()
-    await state.clear()
-    if data.get("promo"):
-        await state.update_data(promo=None)
-    await safe_edit(callback, plans_text(), plans_keyboard())
-    await callback.answer()
-
-
-@dp.message(PayFlow.promo, Command("cancel"))
-async def promo_cancel(message: Message, state: FSMContext):
-    await flow_cancel(message, state)
-
-
-@dp.message(PayFlow.promo)
-async def promo_enter(message: Message, state: FSMContext):
-    await tidy(message)
-    code = (message.text or "").strip()
-    uid = message.from_user.id
-    row_ = promo_get(code)
-    reason = promo_invalid_reason(row_, uid)
-    if reason:
-        return await notice(message.chat.id, f"{E('warn')} {sc(PROMO_ERRORS[reason])}", ttl=8)
-    await state.clear()
-    await state.update_data(promo=row_["code"])
-    await notice(message.chat.id, f"{E('ok')} {sc('Code applied')} ➛ {row_['percent']}%", ttl=6)
-    await show_panel(message.chat.id, plans_text(row_), plans_keyboard(row_))
 
 
 @dp.callback_query(F.data.startswith("plan:"))
-async def plan_selected(callback: CallbackQuery, state: FSMContext):
+async def plan_selected(callback: CallbackQuery):
     months = int(callback.data.split(":")[1])
     plan = PLANS.get(months)
     if not plan:
         return await callback.answer("Plan not found.", show_alert=True)
     days, price = plan
-    data = await state.get_data()
-    code = data.get("promo")
-    promo_row = promo_get(code) if code else None
-    if promo_row and promo_invalid_reason(promo_row, callback.from_user.id, months):
-        promo_row = None
-    final_price = plan_price(months, promo_row)
     chat = callback.message.chat.id
     caption = "\n".join([
-        bq(f"{E('pay')} {sc('Pay')} ₹{final_price} ➛ {sc(plan_label(months))}"),
+        bq(f"{E('pay')} {sc('Pay')} ₹{price} ➛ {sc(plan_label(months))}"),
         "",
         row("bank", "UPI ID", f"<code>{esc(UPI_ID)}</code>"),
-        row("money", "Amount", f"₹{final_price}"),
+        row("money", "Amount", f"₹{price}"),
         row("calendar", "Validity", f"{days} {sc('days')}"),
-    ] + ([f"{E('party')} {sc('You save')} ₹{price - final_price} ({promo_row['percent']}%)"] if promo_row else []) + [
         SEP,
         f"1️⃣ {sc('Scan this QR with any UPI app')}",
         f"2️⃣ {sc('Pay the exact amount')}",
@@ -2380,7 +2197,7 @@ async def plan_selected(callback: CallbackQuery, state: FSMContext):
         [btn("Back To Plans", "home", callback_data="buy")],
     ])
     await sweep(chat)  # remove an older QR if they switched plans
-    qr = make_qr(upi_link(final_price, months))
+    qr = make_qr(upi_link(price, months))
     if qr:
         sent = await callback.message.answer_photo(qr, caption=caption, reply_markup=kb)
     else:  # qrcode library not installed: still let the user pay manually
@@ -2400,9 +2217,8 @@ async def paid_clicked(callback: CallbackQuery, state: FSMContext):
     if pending_payments(callback.from_user.id) >= MAX_PENDING_PAYMENTS:
         return await callback.answer(
             "You already have pending payments. Please wait for approval.", show_alert=True)
-    data = await state.get_data()
     await state.set_state(PayFlow.screenshot)
-    await state.update_data(months=months, promo=data.get("promo"))
+    await state.update_data(months=months)
     remember(await callback.message.answer(
         f"{E('camera')} {sc('Send your payment screenshot now as a photo.')}\n"
         f"{sc('Send /cancel to stop.')}"))
@@ -2423,28 +2239,19 @@ async def pay_cancel(message: Message, state: FSMContext):
 @dp.message(PayFlow.screenshot, F.photo)
 async def pay_screenshot(message: Message, state: FSMContext):
     chat = message.chat.id
-    data = await state.get_data()
-    months = data.get("months")
+    months = (await state.get_data()).get("months")
     plan = PLANS.get(months)
     if not plan:
         await state.clear()
         return await notice(chat, sc("Something went wrong. Please start again from Buy Premium."))
-    days, base_price = plan
+    days, price = plan
     user = message.from_user
-    promo_row = promo_get(data.get("promo")) if data.get("promo") else None
-    if promo_row and promo_invalid_reason(promo_row, user.id, months):
-        promo_row = None
-    price = plan_price(months, promo_row)
-    days += promo_row["bonus_days"] if promo_row else 0
     file_id = message.photo[-1].file_id
     with db() as con:
         pid = con.execute(
-            "INSERT INTO payments(user_id, months, days, amount, screenshot_file_id, status, created_at, promo_code) "
-            "VALUES (?,?,?,?,?, 'pending', ?, ?)",
-            (user.id, months, days, price, file_id, now().isoformat(),
-             promo_row["code"] if promo_row else None)).lastrowid
-    if promo_row:
-        promo_claim(promo_row, user.id)
+            "INSERT INTO payments(user_id, months, days, amount, screenshot_file_id, status, created_at) "
+            "VALUES (?,?,?,?,?, 'pending', ?)",
+            (user.id, months, days, price, file_id, now().isoformat())).lastrowid
     await state.clear()
 
     # Forward the screenshot to the admin as an update, with approve / reject buttons.
@@ -2455,8 +2262,7 @@ async def pay_screenshot(message: Message, state: FSMContext):
         row("user", "User", f"{esc(user.full_name)} ({esc(handle)})"),
         row("id", "ID", f"<code>{user.id}</code>"),
         row("box", "Plan", f"{sc(plan_label(months))} ({days} {sc('days')})"),
-        row("money", "Amount", f"₹{price}" + (f" (was ₹{base_price})" if promo_row else "")),
-    ] + ([f"{E('money')} {sc('Promo code')} ➛ <code>{esc(promo_row['code'])}</code>"] if promo_row else []) + [
+        row("money", "Amount", f"₹{price}"),
         SEP,
         sc("Check the screenshot, then approve or reject."),
     ])
@@ -2515,8 +2321,6 @@ async def _review(callback: CallbackQuery, approve: bool):
         _TASKS.add(asyncio.create_task(backup_now("payment")))  # never lose a paid premium
         verdict = f"{E('ok')} <b>{sc('Approved')}</b> — {sc('premium until')} {expiry:%Y-%m-%d}"
     else:
-        if row_["promo_code"]:                 # give the code use back
-            promo_release(promo_get(row_["promo_code"]), uid)
         notified = True
         try:
             await bot.send_message(
@@ -2592,54 +2396,6 @@ async def remove_premium(message: Message):
         con.execute("DELETE FROM premium WHERE user_id=?", (user["user_id"],))
     name = esc(f"@{user['username']}" if user["username"] else user["user_id"])
     await notice(chat, f"{E('ok')} {sc('Premium removed for')} {name}", ttl=10)
-
-
-@dp.message(Command("promo"))
-async def promo_command(message: Message):
-    """/promo new CODE PERCENT [USES] [PLAN] [DURATION]   |   /promo list   |   /promo del CODE"""
-    if message.from_user.id != OWNER_ID:
-        return
-    chat = message.chat.id
-    await tidy(message)
-    parts = (message.text or "").split()
-    sub = parts[1].lower() if len(parts) > 1 else "list"
-    if sub == "list":
-        with db() as con:
-            rows = con.execute("SELECT * FROM promo ORDER BY created_at DESC").fetchall()
-        lines = [bq(f"{E('money')} {sc('Promo codes')}"), ""]
-        if not rows:
-            lines.append(sc("No promo codes yet."))
-        for r in rows:
-            used = f"{r['uses']}/{r['max_uses'] or '∞'}"
-            lock = plan_label(r["plan_lock"]) if r["plan_lock"] else sc("any plan")
-            lines.append(f"<code>{esc(r['code'])}</code> ➛ {r['percent']}% ➛ {used} ➛ {sc(lock)}"
-                         + (f" ➛ {sc('until')} {r['expires_at'][:10]}" if r["expires_at"] else ""))
-        lines += [SEP, "<code>/promo new CODE PERCENT [USES] [PLAN] [DURATION]</code>",
-                  "<code>/promo new SAVE20 20 50 0 7d</code>", "<code>/promo del CODE</code>"]
-        return await notice(chat, "\n".join(lines), ttl=120)
-    if sub == "del" and len(parts) >= 3:
-        code = parts[2].upper()
-        with db() as con:
-            con.execute("DELETE FROM promo WHERE code=?", (code,))
-            con.execute("DELETE FROM promo_used WHERE code=?", (code,))
-        return await notice(chat, f"{E('ok')} {sc('Removed')} <code>{esc(code)}</code>", ttl=8)
-    if sub == "new" and len(parts) >= 4:
-        code = parts[2].upper()
-        if not re.fullmatch(r"[A-Z0-9_-]{3,24}", code):
-            return await notice(chat, "Code: 3-24 letters, numbers, - or _", ttl=8)
-        if not parts[3].isdigit() or not 1 <= int(parts[3]) <= 100:
-            return await notice(chat, "Percent must be 1-100", ttl=8)
-        uses = int(parts[4]) if len(parts) > 4 and parts[4].isdigit() else 0
-        lock = int(parts[5]) if len(parts) > 5 and parts[5].isdigit() and int(parts[5]) in PLANS else 0
-        duration = parse_duration(parts[6]) if len(parts) > 6 else None
-        expires = (now() + timedelta(seconds=duration)).isoformat() if duration else None
-        with db() as con:
-            con.execute("INSERT OR REPLACE INTO promo(code, percent, bonus_days, max_uses, uses, plan_lock, "
-                        "expires_at, created_at) VALUES(?,?,0,?,0,?,?,?)",
-                        (code, int(parts[3]), uses, lock, expires, now().isoformat()))
-        return await notice(chat, f"{E('ok')} {sc('Promo created')} <code>{esc(code)}</code> ➛ {parts[3]}%", ttl=10)
-    await notice(chat, "<code>/promo new CODE PERCENT [USES] [PLAN] [DURATION]</code>\n"
-                       "<code>/promo list</code>  <code>/promo del CODE</code>", ttl=12)
 
 
 @dp.message(Command("setlimit"))
@@ -2848,8 +2604,7 @@ async def store_media_copy(sent: Message, owner_id, chat, media_type):
 #   .shh [30m]            toggle: delete what the OTHER person sends (this chat only)
 #   .shh allow w1 | w2    keep messages containing these words     .shh allowmedia photo voice
 #   .shh allow clear      .shh log (save a copy of what is deleted)  .shh off
-#   .afk [duration] text  away reply for THIS chat only, works anytime
-#   .back                 remove it again (or turn the offline reply off if there is none)
+#   .afk [2h] [message]   away auto-reply on      .back  off        .afkhere message|off
 #   .later 30m text       send later (or .later 21:30 text)
 #   .save                 reply to a message to save it into the bot
 #   .del 10s text         send text that deletes itself   (or reply to your own message)
@@ -2864,7 +2619,6 @@ AX_MIN_INTERVAL = 0.1         # seconds (the only limit; Telegram itself may slo
 AX_WARNING = "Spamming can get your Telegram account limited or banned. Use at your own risk."
 AFK_COOLDOWN = 6 * 3600       # one away-reply per chat every 6 hours
 AFK_DEFAULT_TEXT = "I'm away right now. I'll get back to you later."
-AFK_OFFLINE_MINUTES = int(os.getenv("AFK_OFFLINE_MINUTES", "10"))  # how long "quiet" means offline
 KW_COOLDOWN = 60              # seconds, per chat and keyword
 ANTISPAM_LIMIT, ANTISPAM_WINDOW = 5, 10   # more than 5 messages in 10 s from one person
 MAX_KEYWORDS, MAX_SNIPPETS, MAX_PRESETS, MAX_SCHEDULED = 20, 30, 10, 50
@@ -2890,7 +2644,6 @@ _KW_LAST = {}                 # (cid, chat_id, keyword) -> last reply
 _KW = {}                      # owner id -> [(keyword, reply)]
 _UPSELL_LAST = {}             # owner id -> last "unlock premium" notice
 _TRIGGERS = {}                # owner id -> set of custom trigger words
-_OWNER_ACTIVE = {}            # owner id -> last time the owner wrote in any connected chat
 
 
 def load_runtime_state():
@@ -3441,48 +3194,6 @@ async def on_call(message: Message):
 
 
 # ---------------------------------------------------------------------------------
-# Presence: the owner writing anywhere counts as online
-# ---------------------------------------------------------------------------------
-def _from_owner(m):
-    cid = m.business_connection_id
-    if not cid or not m.from_user:
-        return False
-    return conn_owner(cid) == m.from_user.id
-
-
-def mark_owner_active(uid):
-    t = time.time()
-    if t - _OWNER_ACTIVE.get(uid, 0) < 60:
-        _OWNER_ACTIVE[uid] = t
-        return
-    _OWNER_ACTIVE[uid] = t
-    try:
-        with db() as con:
-            con.execute("UPDATE users SET last_active=? WHERE user_id=?", (now().isoformat(), uid))
-    except Exception:
-        logging.exception("could not stamp activity")
-
-
-def owner_offline(uid):
-    """True when the owner has been quiet for AFK_OFFLINE_MINUTES."""
-    last = _OWNER_ACTIVE.get(uid)
-    if last is None:
-        row = get_user(uid)
-        if not row or not row["last_active"]:
-            return True
-        try:
-            last = datetime.fromisoformat(row["last_active"]).timestamp()
-        except ValueError:
-            return True
-    return time.time() - last >= AFK_OFFLINE_MINUTES * 60
-
-
-@dp.business_message(_from_owner)
-async def owner_activity(message: Message):
-    mark_owner_active(message.from_user.id)
-
-
-# ---------------------------------------------------------------------------------
 # Deleted-message saver (premium / free trial, private chats only)
 # ---------------------------------------------------------------------------------
 _DOT_WORD = re.compile(r"^\.[A-Za-z0-9_]{1,12}$")
@@ -3680,35 +3391,15 @@ def afk_schedule_active(cfg, uid):
     return start <= cur < end if start <= end else (cur >= start or cur < end)
 
 
-def afk_global_on(uid):
+def afk_active(uid):
     cfg = afk_get(uid)
     return afk_manual_active(cfg) or afk_schedule_active(cfg, uid)
 
 
-def afk_active(uid):
-    """The saved message only fires while the owner is actually offline."""
-    return afk_global_on(uid) and owner_offline(uid)
-
-
-def chat_away(cid, chat_id):
-    """Per-chat away message set with .afk (works whether online or not)."""
+def afk_text_for(cid, chat_id, uid):
     with db() as con:
-        r = con.execute("SELECT message, until FROM afk_chat WHERE connection_id=? AND chat_id=?",
-                        (cid, chat_id)).fetchone()
-        if r and r["until"] and r["until"] <= time.time():
-            con.execute("DELETE FROM afk_chat WHERE connection_id=? AND chat_id=?", (cid, chat_id))
-            return None
-    return r["message"] if r else None
-
-
-def away_text(cid, chat_id, uid):
-    """The text to send for this chat, or None when nothing should be sent."""
-    override = chat_away(cid, chat_id)
-    if override:
-        return override
-    if afk_active(uid):
-        return afk_get(uid)["message"] or AFK_DEFAULT_TEXT
-    return None
+        r = con.execute("SELECT message FROM afk_chat WHERE connection_id=? AND chat_id=?", (cid, chat_id)).fetchone()
+    return r["message"] if r else (afk_get(uid)["message"] or AFK_DEFAULT_TEXT)
 
 
 def kw_list(uid):
@@ -3780,7 +3471,7 @@ def snippet_remove(uid, name):
 
 
 async def auto_replies(message, owner):
-    """Keyword replies first; otherwise the away reply (per-chat always, saved message only offline)."""
+    """Keyword replies first; otherwise the away reply (once per chat per cooldown)."""
     cid, chat_id = message.business_connection_id, message.chat.id
     text = message.text or message.caption or ""
     if text:
@@ -3793,48 +3484,40 @@ async def auto_replies(message, owner):
                     await _send_as_owner(cid, chat_id, reply)
                     log_activity(owner, "keyword reply", chat_id, plain_label(message.chat), keyword)
                 return
-    away = away_text(cid, chat_id, owner)
-    if away:
+    if afk_active(owner):
         k, t = (cid, chat_id), time.time()
         if t - _AFK_LAST.get(k, 0) >= AFK_COOLDOWN:
             _AFK_LAST[k] = t
-            await _send_as_owner(cid, chat_id, away)
+            await _send_as_owner(cid, chat_id, afk_text_for(cid, chat_id, owner))
             log_activity(owner, "away reply", chat_id, plain_label(message.chat))
 
 
 async def cmd_afk(message, cid, uid, rest, cmd):
-    """'.afk [duration] text' sets an away reply for THIS chat only (always, online or not)."""
     await _delete_biz(cid, [message.message_id])
-    chat_id = message.chat.id
-    if cmd == ".back":
-        with db() as con:
-            removed = con.execute("DELETE FROM afk_chat WHERE connection_id=? AND chat_id=?",
-                                  (cid, chat_id)).rowcount
-        if removed:
-            return await notice(uid, f"{E('ok')} {sc('This chat is back to normal.')}", ttl=8)
+    if cmd == ".back" or rest.strip().lower() in ("off", "stop"):
         afk_set(uid, enabled=0, until=None)
         return await notice(uid, f"{E('ok')} {sc('Away mode is off.')}", ttl=8)
     first, _, tail = rest.strip().partition(" ")
     duration = parse_duration(first)
     text = tail.strip() if duration is not None else rest.strip()
-    if not text:
-        current = chat_away(cid, chat_id)
-        if not current:
-            return await notice(uid, "<code>.afk in a meeting</code> · <code>.afk 2h busy</code> · <code>.back</code>", ttl=12)
-        with db() as con:
-            con.execute("DELETE FROM afk_chat WHERE connection_id=? AND chat_id=?", (cid, chat_id))
-        return await notice(uid, f"{E('ok')} {sc('This chat is back to normal.')}", ttl=8)
-    until = (time.time() + duration) if duration else None
-    with db() as con:
-        con.execute("INSERT INTO afk_chat(connection_id, chat_id, message, until) VALUES(?,?,?,?) "
-                    "ON CONFLICT(connection_id, chat_id) DO UPDATE SET message=excluded.message, "
-                    "until=excluded.until", (cid, chat_id, text[:1000], until))
-    extra = f" ({sc('until')} {fmt_local(until, uid)})" if until else ""
-    await notice(uid, f"{E('ok')} {sc('Away message for')} {chat_link(message.chat)}{extra} ➛ {esc(text[:200])}", ttl=12)
+    changes = {"enabled": 1, "until": (time.time() + duration) if duration else None}
+    if text:
+        changes["message"] = text[:1000]
+    afk_set(uid, **changes)
+    until = f" ({sc('until')} {fmt_local(changes['until'], uid)})" if changes["until"] else ""
+    await notice(uid, f"{E('ok')} {sc('Away mode is on')}{until}\n{esc(afk_text_for(cid, message.chat.id, uid))}", ttl=12)
 
 
 async def cmd_afkhere(message, cid, uid, rest, cmd):
-    await cmd_afk(message, cid, uid, rest, cmd)
+    await _delete_biz(cid, [message.message_id])
+    with db() as con:
+        if rest.strip().lower() in ("off", "clear", ""):
+            con.execute("DELETE FROM afk_chat WHERE connection_id=? AND chat_id=?", (cid, message.chat.id))
+            return await notice(uid, f"{E('ok')} {sc('This chat uses your default away message.')}", ttl=8)
+        con.execute("INSERT INTO afk_chat(connection_id, chat_id, message) VALUES(?,?,?) "
+                    "ON CONFLICT(connection_id, chat_id) DO UPDATE SET message=excluded.message",
+                    (cid, message.chat.id, rest.strip()[:1000]))
+    await notice(uid, f"{E('ok')} {sc('Away message for')} {chat_link(message.chat)} ➛ {esc(rest.strip())}", ttl=10)
 
 
 async def cmd_kw(message, cid, uid, rest, cmd):
@@ -3995,8 +3678,6 @@ async def do_panic(uid):
         shh_drop(key)
     with db() as con:
         scheduled = con.execute("DELETE FROM scheduled WHERE owner_id=? AND kind='send'", (uid,)).rowcount
-        con.execute("DELETE FROM afk_chat WHERE connection_id IN (SELECT connection_id FROM business_connections "
-                    "WHERE owner_id=?)", (uid,))
     afk_set(uid, enabled=0, until=None, sched_on=0)
     log_activity(uid, "panic", detail=f"{len(jobs)} repeaters, {len(keys)} shh, {scheduled} scheduled")
     return len(jobs), len(keys), scheduled
@@ -4377,17 +4058,16 @@ def afk_text_screen(uid):
         if cfg["start_min"] is not None and cfg["end_min"] is not None else sc("not set")
     lines = [
         bq(f"{E('chat')} {sc('Auto reply (away mode)')}"), "",
-        row("ok" if manual else "err", "Status", sc("On") if manual else sc("Off")),
-        row("globe", "You are", sc("Offline") if owner_offline(uid) else sc("Online")),
-        row("time", "Offline After", f"{AFK_OFFLINE_MINUTES} min"),
+        row("ok" if afk_active(uid) else "err", "Status", sc("Replying") if afk_active(uid) else sc("Off")),
+        row("bolt", "Manual", sc("on") if manual else sc("off")),
         row("calendar", "Schedule", f"{sched} ({sc('on') if cfg['sched_on'] else sc('off')})"),
         row("globe", "Timezone", fmt_tz(user_tz(uid))),
         row("pin", "Message", esc((cfg["message"] or AFK_DEFAULT_TEXT)[:120])),
         SEP,
-        sc("The saved message is only sent while you are offline."),
-        sc("People who message you get it once every 6 hours per chat."),
-        sc("In a chat .afk works anytime, only for that chat."),
-        "<code>.afk in a meeting</code>  <code>.back</code>",
+        sc("People who message you get this reply once every 6 hours."),
+        sc("In a chat:"),
+        "<code>.afk 2h in a meeting</code>  <code>.back</code>",
+        "<code>.afkhere message</code> " + sc("(only for that chat)"),
     ]
     return "\n".join(lines)
 
@@ -4513,7 +4193,7 @@ def help_text():
         "<code>.Axclerate</code> <code>.Axpause</code> <code>.Axresume</code> <code>.Axstop</code>",
         "<code>.shh</code> <code>.shh 30m</code> <code>.shh allow w | w</code>",
         "<code>.shh allowmedia photo</code> <code>.shh log</code>",
-        "<code>.afk in a meeting</code> <code>.back</code> <code>.afk 2h busy</code>",
+        "<code>.afk 2h text</code> <code>.back</code> <code>.afkhere text</code>",
         "<code>.later 30m text</code> <code>.later 21:30 text</code>",
         "<code>.save</code> (" + sc("reply") + ")  <code>.del 10s text</code>",
         "<code>.tr hi text</code> <code>.tr en</code> (" + sc("reply") + ")",
@@ -5013,36 +4693,6 @@ async def announce_trial_loop():
     logging.info("Custom command announcement finished (%d users)", len(ids))
 
 
-# ---- premium renewal reminders ----------------------------------------------------------------
-async def remind_expiring():
-    """Ping users a few days before their premium ends, once per expiry date."""
-    stamp = now()
-    soon = (stamp + timedelta(days=RENEW_REMIND_DAYS)).isoformat()
-    with db() as con:
-        rows = con.execute(
-            "SELECT user_id, expires_at FROM premium WHERE expires_at>? AND expires_at<=? "
-            "AND (reminded_for IS NULL OR reminded_for<>expires_at)",
-            (stamp.isoformat(), soon)).fetchall()
-        for r in rows:
-            con.execute("UPDATE premium SET reminded_for=? WHERE user_id=?", (r["expires_at"], r["user_id"]))
-    for r in rows:
-        try:
-            end = datetime.fromisoformat(r["expires_at"])
-            with use_lang(r["user_id"]):
-                text = "\n".join([
-                    bq(f"{E('bell')} {sc('Premium expiring soon')}"),
-                    "",
-                    row("calendar", "Your premium ends on", f"{end:%d %b %Y %H:%M} UTC"),
-                    SEP,
-                    sc("After that your daily limit and premium features go back to free."),
-                ])
-                await bot.send_message(r["user_id"], text, reply_markup=back_keyboard(
-                    [btn("Renew Now", "pay", style="primary", callback_data="buy")]))
-        except Exception:
-            logging.info("could not remind %s about renewal", r["user_id"])
-        await asyncio.sleep(0.06)
-
-
 # ---- background housekeeping ----------------------------------------------------------------
 async def run_due_jobs():
     with db() as con:
@@ -5085,7 +4735,6 @@ def purge_old():
         con.execute("DELETE FROM msg_cache WHERE sent_at<?", (cutoff,))
         con.execute("DELETE FROM activity WHERE ts<?", (time.time() - 30 * 86400,))
         con.execute("DELETE FROM call_log WHERE ts<?", (time.time() - 30 * 86400,))
-        con.execute("DELETE FROM afk_chat WHERE until IS NOT NULL AND until<?", (time.time() - 86400,))
 
 
 async def housekeeping_loop():
@@ -5096,8 +4745,6 @@ async def housekeeping_loop():
             await expire_shh()
             if tick % 300 == 0:
                 purge_old()
-            if tick % max(1, int(RENEW_REMIND_HOURS * 3600)) == 0:
-                await remind_expiring()
         except Exception:
             logging.exception("housekeeping failed")
         tick += 1
