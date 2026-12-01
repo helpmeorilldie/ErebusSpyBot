@@ -107,6 +107,8 @@ class Slot {
     this.booting = false;
     this.pairNumber = null;
     this.pairSent = false;
+    this.shown = false;        // a QR or pair code was actually delivered for this attempt
+    this.setupRetries = 0;     // quick retries when the first connection fails before anything was shown
     this.announce = false;     // tell the user "linked" on the next open (set by Connect)
     this.retries = 0;          // consecutive reconnect attempts of a linked slot
     this.dropNotified = false; // only one "dropped" notice per outage
@@ -266,6 +268,7 @@ async function sendPairCode(slot, sock) {
     const raw = await sock.requestPairingCode(slot.pairNumber);
     // the code belongs to THIS socket: it is only valid while this socket stays alive
     emit('paircode', slot, { code: String(raw).match(/.{1,4}/g).join('-'), number: slot.pairNumber });
+    slot.shown = true;
   } catch (e) {
     slot.pairNumber = null;
     slot.pairSent = false;
@@ -278,6 +281,7 @@ async function pushQr(slot, qr) {
   slot.qrSig = qr;
   const png = await QRCode.toBuffer(qr, { width: 512, margin: 2 });
   emit('qr', slot, { png: png.toString('base64') });
+  slot.shown = true;
 }
 
 async function onConn(slot, sock, { connection, lastDisconnect, qr }) {
@@ -320,13 +324,22 @@ async function onConn(slot, sock, { connection, lastDisconnect, qr }) {
       emit('replaced', slot);
       return;
     }
-    // never finished linking (QR/code expired or the user walked away): stop, do not loop
+    // never finished linking
     if (!linked && code !== DisconnectReason.restartRequired) {
+      // the connection failed before the user was shown anything: just try again a few times
+      if (!slot.shown && slot.setupRetries < 5) {
+        slot.setupRetries++;
+        setTimeout(() => { if (slot.sock === sock) bootSlot(slot); }, 2000 * slot.setupRetries);
+        return;
+      }
+      // QR/code expired or WhatsApp keeps refusing: stop, do not loop
+      const shown = slot.shown;
       slot.sock = null;
       slot.pairNumber = null;
       slot.qrSig = null;
+      slot.shown = false;
       try { fs.rmSync(slot.authDir, { recursive: true, force: true }); } catch {}
-      emit('expired', slot, { code: code ?? null });
+      emit('expired', slot, { code: code ?? null, shown });
       return;
     }
     // a linked slot lost its connection: retry with a growing delay, tell the user once
@@ -525,6 +538,8 @@ const routes = {
     s.pairNumber = body.mode === 'phone' ? num : null;
     s.qrSig = null;
     s.announce = true;
+    s.shown = false;
+    s.setupRetries = 0;
     s.retries = 0;
     s.dropNotified = false;
     bootSlot(s).catch(() => {});
