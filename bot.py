@@ -17,13 +17,6 @@ from contextlib import contextmanager
 #Only for tha flask and web if removing web then remove import too and from requirements.txt the module instalation
 from flask import Flask, send_from_directory
 from threading import Thread
-from types import SimpleNamespace
-
-try:
-    import wa_bridge   # WhatsApp menus + Node engine (wa_engine.js)
-except Exception:   # the Telegram bot keeps working even if this part is broken
-    wa_bridge = None
-    logging.getLogger(__name__).exception("WhatsApp bridge not loaded")
 
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
@@ -564,7 +557,6 @@ EMOJI = {
     "stats": "📊", "lock": "🔒", "ghost": "👻", "home": "🏠", "bank": "🏦",
     "party": "🎉", "pin": "📝", "spin": "🌀", "globe": "🌐", "trash": "🗑", "gift": "🎁",
     "save": "💾", "list": "📋", "tools": "🧰", "play": "▶️", "chat": "💬",
-    "dot": "🔹", "dot2": "🔸", "plus": "➕", "key": "🔑", "wait": "⏳", "info": "ℹ️",
 }
 # Built-in premium (animated) emoji IDs. Anything saved in emoji_ids.json (via /emojis)
 # overrides these. Names without an ID here simply keep their normal emoji.
@@ -756,7 +748,6 @@ def home_keyboard(is_admin=False):
         [btn("My Statistics", "stats", callback_data="mystats"),
          btn("Membership", "ok", callback_data="checkjoin")],
         [btn("Buy Premium", "pay", style="primary", callback_data="buy")],
-        [btn("WhatsApp", "link", style="success", callback_data="wa:home")],
         [btn("Repeated Message", "bolt", callback_data="axmenu"),
          btn("Deleted Messages", "trash", callback_data="delmenu")],
         [btn("Auto Reply", "chat", callback_data="afkmenu"),
@@ -5372,16 +5363,6 @@ async def main():
         _TASKS.add(asyncio.create_task(announce_trial_loop()))
     if not HAS_ICON:
         print("Note: aiogram < 3.25 -> button icons/colours disabled (pip install -U aiogram)")
-    if wa_bridge:
-        try:
-            wa_bridge.setup(dp, SimpleNamespace(
-                bot=bot, E=E, sc=sc, btn=btn, bq=bq, row=row, esc=esc, SEP=SEP,
-                notice=notice, sweep=sweep, tidy=tidy, open_screen=open_screen, ask=ask,
-                flow_end=flow_end, flow_cancel=flow_cancel, flow_retry=flow_retry,
-                is_banned=is_banned, is_premium=is_premium, use_lang=use_lang, OWNER_ID=OWNER_ID))
-            await wa_bridge.start()
-        except Exception:
-            logging.exception("WhatsApp bridge failed to start, the rest of the bot keeps running")
     print("Media Archive Bot Started Successfully!")
     print("Bot is running...")
     await dp.start_polling(
