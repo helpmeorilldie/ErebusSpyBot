@@ -35,6 +35,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
     FSInputFile, BufferedInputFile, BusinessConnection, BusinessMessagesDeleted,
+    ChatMemberUpdated,
 )
 
 try:
@@ -72,7 +73,7 @@ OWNER_ID = int(os.getenv("OWNER_ID", "0"))
 CHANNEL = os.getenv("CHANNEL", "@linksfromerebus")
 GROUP = os.getenv("GROUP", "@ecochamber")
 DB_PATH = Path(os.getenv("DB_PATH", "bot_data.sqlite3"))
-FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "20"))  # default for every free user
+FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "10"))  # default for every free user
 
 # ---- Media storage ------------------------------------------------------------
 # SAVE_MEDIA_LOCALLY = False (default): archived files are downloaded only as TEMPORARY files,
@@ -259,7 +260,6 @@ HI.update({
     "Schedule": "शेड्यूल", "Timezone": "टाइमज़ोन", "Message": "मैसेज", "not set": "सेट नहीं",
     "on": "चालू", "off": "बंद", "Turn Off Now": "अभी बंद करें", "Turn On Now": "अभी चालू करें",
     "Set Message": "मैसेज सेट करें",
-    "People who message you get this reply once every 6 hours.": "आपको मैसेज करने वालों को हर 6 घंटे में एक बार यह जवाब मिलता है।",
     "In a chat:": "किसी चैट में:", "(only for that chat)": "(सिर्फ़ उस चैट के लिए)",
     "Send your away message.": "अपना अवे मैसेज भेजें।",
     "Send the daily away hours in your timezone.": "अपने टाइमज़ोन में रोज़ के अवे घंटे भेजें।",
@@ -302,9 +302,9 @@ HI.update({
         "मीडिया नहीं मिल सका। कृपया दोबारा कोशिश करें।",
     "No supported media found in the replied message.": "रिप्लाई किए गए मैसेज में कोई सपोर्टेड मीडिया नहीं मिला।",
     "Your access has been disabled.": "आपका एक्सेस बंद कर दिया गया है।",
-    # custom commands + calls
+    # custom commands
     "Trigger Words": "ट्रिगर शब्द", "Custom commands": "कस्टम कमांड", "Custom command": "कस्टम कमांड",
-    "Call history": "कॉल हिस्ट्री", "Call": "कॉल", "Type": "टाइप", "Duration": "अवधि",
+    "Type": "टाइप",
     "Default": "डिफ़ॉल्ट", "Custom": "कस्टम", "Slots": "स्लॉट", "Add Command": "कमांड जोड़ें", "Remove": "हटाएँ",
     "Send the word to archive with.": "आर्काइव करने के लिए शब्द भेजें।",
     "Letters, numbers or _ only.": "सिर्फ़ अक्षर, संख्या या _ भेजें।",
@@ -323,9 +323,6 @@ HI.update({
     "Reply to any media with your word, exactly like the default one.":
         "किसी भी मीडिया को अपने शब्द से रिप्लाई करें, बिल्कुल डिफ़ॉल्ट शब्द की तरह।",
     "7 day free trial unlocked": "7 दिन का फ्री ट्रायल चालू हो गया",
-    "Every call in your connected chats is recorded here automatically.":
-        "आपकी जुड़ी हुई चैट्स की हर कॉल यहाँ अपने आप रिकॉर्ड होती है।",
-    "Call history is off for you.": "आपके लिए कॉल हिस्ट्री बंद है।",
 })
 
 
@@ -440,7 +437,6 @@ HL.update({
     "Schedule": "Schedule", "Timezone": "Timezone", "Message": "Message", "not set": "set nahi",
     "on": "on", "off": "off", "Turn Off Now": "Abhi Band Karo", "Turn On Now": "Abhi Chalu Karo",
     "Set Message": "Message Set Karo",
-    "People who message you get this reply once every 6 hours.": "Jo log tumhe message karte hain unhe ye reply 6 ghante me ek baar milta hai.",
     "In a chat:": "Kisi chat me:", "(only for that chat)": "(sirf us chat ke liye)",
     "Send your away message.": "Apna away message bhejo.",
     "Send the daily away hours in your timezone.": "Apne timezone me roz ke away hours bhejo.",
@@ -491,7 +487,7 @@ HL.update({
     "That type is not supported. Send text, a photo, sticker, voice, video or file.":
         "Ye type supported nahi hai. Text, photo, sticker, voice, video ya file bhejo.",
     "Trigger Words": "Trigger Words", "Custom commands": "Custom Commands", "Custom command": "Custom Command",
-    "Call history": "Call History", "Call": "Call", "Type": "Type", "Duration": "Duration",
+    "Type": "Type",
     "Default": "Default", "Custom": "Custom", "Slots": "Slots", "Add Command": "Command Jodo", "Remove": "Hatao",
     "Send the word to archive with.": "Archive karne ke liye word bhejo.",
     "Letters, numbers or _ only.": "Sirf letters, numbers ya _ bhejo.",
@@ -510,12 +506,34 @@ HL.update({
     "Reply to any media with your word, exactly like the default one.":
         "Kisi bhi media ko apne word se reply karo, bilkul default word ki tarah.",
     "7 day free trial unlocked": "7 din ka free trial chalu ho gaya",
-    "Every call in your connected chats is recorded here automatically.":
-        "Tumhari connected chats ki har call yahan apne aap record hoti hai.",
-    "Call history is off for you.": "Tumhare liye call history band hai.",
 })
 
 
+# ---- offline auto reply + force join texts ----------------------------------------------
+HI.update({
+    "Waiting until you are offline": "आपके ऑफ़लाइन होने का इंतज़ार", "Offline Reply": "ऑफ़लाइन रिप्लाई",
+    "Appear Offline": "ऑफ़लाइन दिखें", "Offline Reply: Turn On": "ऑफ़लाइन रिप्लाई चालू करें",
+    "Offline Reply: Turn Off": "ऑफ़लाइन रिप्लाई बंद करें", "Appear Offline Now": "अभी ऑफ़लाइन दिखें",
+    "I'm Back": "मैं वापस आ गया", "Offline auto reply is still on.": "ऑफ़लाइन ऑटो रिप्लाई अभी भी चालू है।",
+    "Offline Reply: answers when you have sent nothing for": "ऑफ़लाइन रिप्लाई: तब जवाब देता है जब आपने इतनी देर कुछ न भेजा हो:",
+    "Appear Offline: answers at once, even while you are online.": "ऑफ़लाइन दिखें: आप ऑनलाइन हों तब भी तुरंत जवाब देता है।",
+    "Telegram does not show bots your online status, so only the messages you send and your taps in this bot count.":
+        "टेलीग्राम बॉट को आपका ऑनलाइन स्टेटस नहीं बताता, इसलिए सिर्फ़ आपके भेजे मैसेज और इस बॉट में आपके टैप गिने जाते हैं।",
+    "You are banned from our channel or group. Access stays locked until you are unbanned.":
+        "आप हमारे चैनल या ग्रुप से बैन हैं। अनबैन होने तक एक्सेस बंद रहेगा।",
+})
+HL.update({
+    "Waiting until you are offline": "Tumhare offline hone ka wait", "Offline Reply": "Offline Reply",
+    "Appear Offline": "Offline Dikho", "Offline Reply: Turn On": "Offline Reply Chalu Karo",
+    "Offline Reply: Turn Off": "Offline Reply Band Karo", "Appear Offline Now": "Abhi Offline Dikho",
+    "I'm Back": "Main Wapas Aa Gaya", "Offline auto reply is still on.": "Offline auto reply abhi bhi chalu hai.",
+    "Offline Reply: answers when you have sent nothing for": "Offline Reply: jab tumne itni der kuch na bheja ho tab jawab deta hai:",
+    "Appear Offline: answers at once, even while you are online.": "Offline Dikho: tum online ho tab bhi turant jawab deta hai.",
+    "Telegram does not show bots your online status, so only the messages you send and your taps in this bot count.":
+        "Telegram bot ko tumhara online status nahi batata, isliye sirf tumhare bheje messages aur is bot me tumhare taps gine jate hain.",
+    "You are banned from our channel or group. Access stays locked until you are unbanned.":
+        "Tum hamare channel ya group se banned ho. Unban hone tak access locked rahega.",
+})
 
 # Every emoji the UI uses has a NAME and a normal-emoji fallback. If you give a name a
 # custom (animated) emoji ID it is used everywhere that name appears, in text and buttons.
@@ -774,7 +792,6 @@ def admin_keyboard():
 # processed_messages    stops the same trigger being handled twice
 # broadcasts            admin broadcast history
 # triggers              custom archive commands per user (premium)
-# call_log              recorded calls from the connected chats
 # All timestamps are UTC ISO strings; "day" is a UTC YYYY-MM-DD string.
 # ----------------------------------------------------------------------------
 @contextmanager
@@ -918,16 +935,8 @@ def init_db():
             created_at TEXT NOT NULL,
             PRIMARY KEY(user_id, word)
         );
-        CREATE TABLE IF NOT EXISTS call_log (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            chat_id INTEGER NOT NULL,
-            chat_label TEXT,
-            direction TEXT,
-            duration INTEGER,
-            ts REAL NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_calls_user ON call_log(user_id, ts);
+        DROP TABLE IF EXISTS call_log;
+        DELETE FROM activity WHERE kind='call';
         """)
 
         # Migration: per-user limit column for databases created by older versions.
@@ -944,6 +953,7 @@ def init_db():
             return True
 
         add_col("ax_config", "interval_max", "REAL")
+        add_col("afk_config", "offline_on", "INTEGER NOT NULL DEFAULT 0")
         for col, ddl in (("until", "REAL"), ("allow_words", "TEXT"), ("allow_media", "TEXT"),
                          ("log", "INTEGER NOT NULL DEFAULT 0"), ("label", "TEXT")):
             add_col("shh_chats", col, ddl)
@@ -1456,17 +1466,147 @@ def join_text(first_visit=True):
     ])
 
 
-async def membership_ok(user_id):
-    # The bot must be an administrator in both chats to reliably check membership.
-    for chat in (CHANNEL, GROUP):
+REQUIRED_CHATS = (CHANNEL, GROUP)
+MEMBER_CACHE_SECONDS = 60      # a "joined" result is re-checked after this long
+MEMBER_ERROR_GRACE = 600       # if Telegram has a hiccup, a recent "joined" result is still trusted
+_MEMBER_CACHE = {}             # user id -> (status, checked at)
+_JOIN_WARNED = {}              # user id -> last join reminder triggered by their Business chats
+
+
+def _member_state(member):
+    """'ok', 'left' or 'banned' for one chat."""
+    if member.status == ChatMemberStatus.KICKED:
+        return "banned"
+    if member.status == ChatMemberStatus.LEFT:
+        return "left"
+    if member.status == ChatMemberStatus.RESTRICTED and not getattr(member, "is_member", False):
+        return "banned"                     # restricted and no longer inside the chat
+    return "ok"
+
+
+async def membership_status(user_id, fresh=False):
+    """'ok' only if the user is inside EVERY required chat. The bot must be an admin in all of them."""
+    if user_id == OWNER_ID:
+        return "ok"
+    cached = _MEMBER_CACHE.get(user_id)
+    age = time.time() - cached[1] if cached else None
+    if cached and not fresh and age < (MEMBER_CACHE_SECONDS if cached[0] == "ok" else 5):
+        return cached[0]
+    states = []
+    for chat in REQUIRED_CHATS:
         try:
-            member = await bot.get_chat_member(chat_id=chat, user_id=user_id)
-            if member.status in (ChatMemberStatus.LEFT, ChatMemberStatus.KICKED):
-                return False
+            states.append(_member_state(await bot.get_chat_member(chat_id=chat, user_id=user_id)))
+        except TelegramBadRequest as e:
+            logging.warning("Membership check for %s in %s: %s", user_id, chat, e)
+            states.append("left")
         except Exception:
             logging.exception("Membership check failed for %s", chat)
-            return False
-    return True
+            if cached and cached[0] == "ok" and age < MEMBER_ERROR_GRACE:
+                return "ok"
+            return "left"
+    status = "banned" if "banned" in states else "left" if "left" in states else "ok"
+    _MEMBER_CACHE[user_id] = (status, time.time())
+    return status
+
+
+async def membership_ok(user_id, fresh=False):
+    return await membership_status(user_id, fresh) == "ok"
+
+
+def join_screen(user_id, first_visit=False):
+    text = join_text(first_visit)
+    if _MEMBER_CACHE.get(user_id, ("",))[0] == "banned":
+        text += "\n\n" + f"{E('ban')} <b>{sc('You are banned from our channel or group. Access stays locked until you are unbanned.')}</b>"
+    return text
+
+
+def stop_user_jobs(user_id):
+    """Stop everything that is still running for someone who lost access."""
+    for job in [j for j in _AX_JOBS.values() if j.uid == user_id]:
+        if job.task:
+            job.task.cancel()
+    cancel_pending_away(user_id)
+
+
+async def send_join_panel(user_id):
+    try:
+        await show_panel(user_id, join_screen(user_id), join_keyboard())
+    except Exception:
+        logging.info("could not send the join panel to %s", user_id)
+
+
+class ForceJoinMiddleware(BaseMiddleware):
+    """Checks membership on EVERY action: private messages, buttons and the Business features."""
+    async def __call__(self, handler, update, data):
+        message, callback = update.message, update.callback_query
+        biz = update.business_message or update.edited_business_message
+        deleted = update.deleted_business_messages
+        if message and message.from_user and message.chat.type == "private":
+            words = (message.text or "").split(maxsplit=1)
+            first = words[0].split("@")[0].lower() if words else ""
+            uid = message.from_user.id
+            if first in ("/start", "/panic") or await membership_ok(uid):
+                return await handler(update, data)
+            await self._reset(data)
+            stop_user_jobs(uid)
+            await tidy(message)
+            await send_join_panel(uid)
+            return None
+        if callback:
+            uid = callback.from_user.id
+            if callback.data == "checkjoin" or await membership_ok(uid):
+                return await handler(update, data)
+            await self._reset(data)
+            stop_user_jobs(uid)
+            await callback.answer("Access locked. Join the channel and group first.", show_alert=True)
+            if callback.message and callback.message.chat.type == "private":
+                try:
+                    await safe_edit(callback, join_screen(uid), join_keyboard())
+                    _PANEL[uid] = callback.message.message_id
+                except Exception:
+                    await send_join_panel(uid)
+            return None
+        if biz or deleted:
+            owner = conn_owner((biz or deleted).business_connection_id)
+            if owner is None or await membership_ok(owner):
+                return await handler(update, data)
+            stop_user_jobs(owner)
+            # remind them right away when they try a command, otherwise only once an hour
+            tried = bool(update.business_message and biz.from_user and biz.from_user.id == owner
+                         and not biz.sender_business_bot and biz.text
+                         and (biz.text.startswith(".") or biz.text.strip().casefold() in trigger_words(owner)))
+            if time.time() - _JOIN_WARNED.get(owner, 0) >= (10 if tried else 3600):
+                _JOIN_WARNED[owner] = time.time()
+                await send_join_panel(owner)
+            return None
+        return await handler(update, data)
+
+    @staticmethod
+    async def _reset(data):
+        if data.get("state"):
+            await data["state"].clear()
+
+
+def _is_required_chat(chat):
+    names = {str(c).strip().lstrip("@").casefold() for c in REQUIRED_CHATS}
+    return str(chat.id) in names or bool(chat.username and chat.username.casefold() in names)
+
+
+@dp.chat_member()
+async def on_required_member(event: ChatMemberUpdated):
+    """Someone joined, left or was banned in a required chat: apply it immediately."""
+    if not _is_required_chat(event.chat):
+        return
+    uid = event.new_chat_member.user.id
+    _MEMBER_CACHE.pop(uid, None)
+    if uid == OWNER_ID or _member_state(event.new_chat_member) == "ok":
+        return
+    if _member_state(event.old_chat_member) != "ok" or not get_user(uid):
+        return
+    stop_user_jobs(uid)
+    await membership_status(uid, fresh=True)
+    with use_lang(uid):
+        await send_join_panel(uid)
 
 
 async def notify_premium(user_id, expiry):
@@ -1536,8 +1676,8 @@ async def start(message: Message, state: FSMContext):
     if is_banned(message.from_user.id):
         await notice(chat, f"{E('ban')} {sc('Your access has been disabled.')}", ttl=15)
         return
-    if not await membership_ok(message.from_user.id):
-        await show_panel(chat, join_text(), join_keyboard())
+    if not await membership_ok(message.from_user.id, fresh=True):
+        await show_panel(chat, join_screen(message.from_user.id, first_visit=True), join_keyboard())
         return
     uid = message.from_user.id
     await show_panel(chat, home_text(uid, message.from_user.first_name),
@@ -1558,7 +1698,7 @@ async def check_join(callback: CallbackQuery):
     if is_banned(uid):
         await callback.answer("Access disabled.", show_alert=True)
         return
-    if await membership_ok(uid):
+    if await membership_ok(uid, fresh=True):
         await safe_edit(callback, home_text(uid, callback.from_user.first_name),
                         home_keyboard(uid == OWNER_ID))
         await callback.answer("Verified!")
@@ -1568,7 +1708,10 @@ async def check_join(callback: CallbackQuery):
         if row_ and not row_["cmd_notified"]:
             await send_trigger_intro(uid)
     else:
-        await callback.answer("You must join both chats first.", show_alert=True)
+        await safe_edit(callback, join_screen(uid), join_keyboard())
+        banned = _MEMBER_CACHE.get(uid, ("",))[0] == "banned"
+        await callback.answer("You are banned from our channel or group." if banned
+                              else "You must join both chats first.", show_alert=True)
 
 
 @dp.callback_query(F.data == "home")
@@ -1624,14 +1767,12 @@ async def my_stats(callback: CallbackQuery):
     uid = callback.from_user.id
     with db() as con:
         total = con.execute("SELECT COUNT(*) n FROM archives WHERE user_id=?", (uid,)).fetchone()["n"]
-        calls = con.execute("SELECT COUNT(*) n FROM call_log WHERE user_id=?", (uid,)).fetchone()["n"]
     limit = user_daily_limit(uid)
     text = "\n".join([
         bq(f"{E('stats')} {sc('Your statistics')}"),
         "",
         row("box", "Total Archived", total),
         row("camera", "Today", f"{daily_count(uid)} / {'∞' if limit is None else limit}"),
-        row("chat", "Call history", calls),
     ])
     await safe_edit(callback, text, back_keyboard())
     await callback.answer()
@@ -1691,8 +1832,6 @@ async def admin_stats(callback: CallbackQuery):
         joined = con.execute("SELECT COUNT(*) n FROM users WHERE joined_at>=?", (day_start,)).fetchone()["n"]
         archived = con.execute("SELECT COALESCE(SUM(count),0) n FROM usage_daily WHERE day=?",
                                (today(),)).fetchone()["n"]
-        calls = con.execute("SELECT COUNT(*) n FROM call_log WHERE ts>=?",
-                            (d0.timestamp(),)).fetchone()["n"]
         rev_total, rev_n = _revenue(con)
         rev_today, _ = _revenue(con, d0)
         rev_month, _ = _revenue(con, d0.replace(day=1))
@@ -1706,7 +1845,6 @@ async def admin_stats(callback: CallbackQuery):
         row("ban", "Banned Users", banned),
         row("title", "Joined Today", joined),
         row("camera", "Archives Today", archived),
-        row("chat", "Calls Today", calls),
         row("pay", "Pending Payments", pending_payments()),
         SEP,
         row("money", "Revenue Total", f"{money(rev_total)} ({rev_n} {sc('sales')})"),
@@ -2604,7 +2742,8 @@ async def store_media_copy(sent: Message, owner_id, chat, media_type):
 #   .shh [30m]            toggle: delete what the OTHER person sends (this chat only)
 #   .shh allow w1 | w2    keep messages containing these words     .shh allowmedia photo voice
 #   .shh allow clear      .shh log (save a copy of what is deleted)  .shh off
-#   .afk [2h] [message]   away auto-reply on      .back  off        .afkhere message|off
+#   .afk [2h] [message]   appear offline now      .back  off        .afkhere message|off
+#                         (the automatic offline reply is switched on in the bot: Auto Reply)
 #   .later 30m text       send later (or .later 21:30 text)
 #   .save                 reply to a message to save it into the bot
 #   .del 10s text         send text that deletes itself   (or reply to your own message)
@@ -2617,8 +2756,9 @@ async def store_media_copy(sent: Message, owner_id, chat, media_type):
 # ============================================================================
 AX_MIN_INTERVAL = 0.1         # seconds (the only limit; Telegram itself may slow you down)
 AX_WARNING = "Spamming can get your Telegram account limited or banned. Use at your own risk."
-AFK_COOLDOWN = 6 * 3600       # one away-reply per chat every 6 hours
-AFK_DEFAULT_TEXT = "I'm away right now. I'll get back to you later."
+AFK_COOLDOWN = 6 * 3600       # at most one away-reply per chat in this time (see away_due)
+OFFLINE_DELAY = int(os.getenv("OFFLINE_DELAY_SECONDS", "120"))   # idle time before you count as offline
+AFK_DEFAULT_TEXT = "I am currently offline. I will reply as soon as I am back."
 KW_COOLDOWN = 60              # seconds, per chat and keyword
 ANTISPAM_LIMIT, ANTISPAM_WINDOW = 5, 10   # more than 5 messages in 10 s from one person
 MAX_KEYWORDS, MAX_SNIPPETS, MAX_PRESETS, MAX_SCHEDULED = 20, 30, 10, 50
@@ -2640,6 +2780,9 @@ _RULES = {}                   # (cid, chat_id) -> {"words","nolinks","antispam"}
 _CONN_OWNER = {}              # connection_id -> owner user id
 _FLOOD = {}                   # (cid, chat_id) -> recent message times
 _AFK_LAST = {}                # (cid, chat_id) -> last away reply
+_LAST_ACTIVE = {}             # owner id -> when they last sent something
+_PENDING_AWAY = {}            # (cid, chat_id) -> task waiting for the owner to count as offline
+_STARTED = time.time()        # after a restart nobody counts as offline before OFFLINE_DELAY
 _KW_LAST = {}                 # (cid, chat_id, keyword) -> last reply
 _KW = {}                      # owner id -> [(keyword, reply)]
 _UPSELL_LAST = {}             # owner id -> last "unlock premium" notice
@@ -2888,7 +3031,7 @@ async def _ax_run(job):
     try:
         for i in range(job.count):
             await job.resume.wait()
-            if is_banned(job.uid):
+            if is_banned(job.uid) or not await membership_ok(job.uid):
                 break
             await _ax_send(job.cid, job.chat_id, job.items[i % len(job.items)])
             job.sent += 1
@@ -3150,47 +3293,9 @@ async def cmd_rule_toggle(message, cid, uid, rest, cmd):
     await notice(uid, f"{E('ban')} {sc(name)} ➛ <b>{sc('ON' if state else 'off')}</b> ({chat_link(message.chat)})", ttl=10)
 
 
-# ---------------------------------------------------------------------------------
-# Call history (always on, every connected chat)
-# ---------------------------------------------------------------------------------
-def _call_of(m):
-    """Bot API does not model calls, so read the raw payload."""
-    raw = getattr(m, "model_extra", None) or {}
-    return raw.get("call")
-
-
 def _is_call(m):
-    return bool(_call_of(m))
-
-
-async def record_call(message, call):
-    cid = message.business_connection_id
-    owner = conn_owner(cid)
-    if owner is None:
-        return
-    call = call if isinstance(call, dict) else {}
-    direction = str(call.get("status") or call.get("type") or "call").lower()
-    duration = call.get("duration")
-    label = plain_label(message.chat)
-    with db() as con:
-        con.execute("INSERT INTO call_log(user_id, chat_id, chat_label, direction, duration, ts) "
-                    "VALUES(?,?,?,?,?,?)", (owner, message.chat.id, label, direction, duration, time.time()))
-    try:
-        with use_lang(owner):
-            lines = [f"{E('chat')} <b>{sc('Call')}</b>",
-                     row("user", "From", chat_link(message.chat)),
-                     row("ok", "Type", sc(direction.capitalize()))]
-            if duration:
-                lines.append(row("time", "Duration", f"{duration // 60:02d}:{duration % 60:02d}"))
-            await bot.send_message(owner, "\n".join(lines))
-    except Exception:
-        logging.exception("could not deliver a call record")
-    log_activity(owner, "call", message.chat.id, label, direction)
-
-
-@dp.business_message(_is_call)
-async def on_call(message: Message):
-    await record_call(message, _call_of(message))
+    """Call service messages (not modelled by the Bot API) are ignored completely."""
+    return bool((getattr(m, "model_extra", None) or {}).get("call"))
 
 
 # ---------------------------------------------------------------------------------
@@ -3237,7 +3342,7 @@ async def incoming_guard(message: Message):
     """Everything the other person writes passes here: shh first (as fast as possible), then
     block rules, then the deleted-message cache, keyword replies and the away reply."""
     if _is_call(message):
-        return                              # calls are handled by on_call
+        return                              # a call is not a message: no auto reply, nothing saved
     cid = message.business_connection_id
     key = (cid, message.chat.id)
     cfg = _SHH.get(key)
@@ -3359,24 +3464,28 @@ async def on_deleted(event: BusinessMessagesDeleted):
 # ---------------------------------------------------------------------------------
 # Away auto-reply (.afk), keyword replies, snippets
 # ---------------------------------------------------------------------------------
+AFK_FIELDS = ("enabled", "message", "until", "sched_on", "start_min", "end_min", "offline_on")
+
+
 def afk_get(uid):
     with db() as con:
         r = con.execute("SELECT * FROM afk_config WHERE user_id=?", (uid,)).fetchone()
     if not r:
-        return {"enabled": 0, "message": None, "until": None, "sched_on": 0, "start_min": None, "end_min": None}
-    return {k: r[k] for k in ("enabled", "message", "until", "sched_on", "start_min", "end_min")}
+        return {"enabled": 0, "message": None, "until": None, "sched_on": 0, "start_min": None,
+                "end_min": None, "offline_on": 0}
+    return {k: r[k] for k in AFK_FIELDS}
 
 
 def afk_set(uid, **changes):
     cfg = afk_get(uid)
     cfg.update(changes)
+    cols = ", ".join(AFK_FIELDS)
+    marks = ",".join("?" * (len(AFK_FIELDS) + 1))
+    updates = ", ".join(f"{k}=excluded.{k}" for k in AFK_FIELDS)
     with db() as con:
-        con.execute(
-            "INSERT INTO afk_config(user_id, enabled, message, until, sched_on, start_min, end_min) "
-            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, "
-            "message=excluded.message, until=excluded.until, sched_on=excluded.sched_on, "
-            "start_min=excluded.start_min, end_min=excluded.end_min",
-            (uid, cfg["enabled"], cfg["message"], cfg["until"], cfg["sched_on"], cfg["start_min"], cfg["end_min"]))
+        con.execute(f"INSERT INTO afk_config(user_id, {cols}) VALUES({marks}) "
+                    f"ON CONFLICT(user_id) DO UPDATE SET {updates}",
+                    (uid, *(cfg[k] for k in AFK_FIELDS)))
 
 
 def afk_manual_active(cfg):
@@ -3470,8 +3579,73 @@ def snippet_remove(uid, name):
         return con.execute("DELETE FROM snippets WHERE user_id=? AND name=?", (uid, name.strip().lstrip(".").lower())).rowcount
 
 
+def cancel_pending_away(owner):
+    for key in [k for k in _PENDING_AWAY if conn_owner(k[0]) == owner]:
+        _PENDING_AWAY.pop(key).cancel()
+
+
+def mark_active(owner):
+    """The owner just did something, so they are online: waiting offline replies are dropped."""
+    _LAST_ACTIVE[owner] = time.time()
+    cancel_pending_away(owner)
+
+
+def reset_away(owner):
+    """Away settings changed: forget who already got a reply, so the new setting works at once."""
+    cancel_pending_away(owner)
+    for key in [k for k in _AFK_LAST if conn_owner(k[0]) == owner]:
+        _AFK_LAST.pop(key)
+
+
+def offline_wait(owner):
+    """Seconds until the owner counts as offline (0 = offline now)."""
+    return max(0.0, _LAST_ACTIVE.get(owner, _STARTED) + OFFLINE_DELAY - time.time())
+
+
+def away_due(key, owner, offline):
+    """One reply per chat per AFK_COOLDOWN. In offline mode a new reply is also allowed
+    once the owner has been online again since the last one."""
+    last = _AFK_LAST.get(key)
+    if last is None or time.time() - last >= AFK_COOLDOWN:
+        return True
+    return offline and _LAST_ACTIVE.get(owner, 0) > last
+
+
+async def send_away(cid, chat, owner, offline):
+    key = (cid, chat.id)
+    if not away_due(key, owner, offline):
+        return
+    _AFK_LAST[key] = time.time()
+    try:
+        await _send_as_owner(cid, chat.id, afk_text_for(cid, chat.id, owner))
+    except Exception:
+        _AFK_LAST.pop(key, None)
+        logging.exception("away reply failed (needs the 'Reply to messages' permission)")
+        return
+    log_activity(owner, "away reply", chat.id, plain_label(chat))
+
+
+async def _away_later(cid, chat, owner):
+    key = (cid, chat.id)
+    try:
+        while (wait := offline_wait(owner)) > 0:
+            await asyncio.sleep(wait)
+        # everything may have changed while we were waiting, so check again
+        row_ = get_user(owner)
+        if (not afk_get(owner)["offline_on"] or not row_ or row_["banned"] or key in _SHH
+                or not get_connection(cid) or not await membership_ok(owner)):
+            return
+        await send_away(cid, chat, owner, offline=True)
+    except Exception:
+        logging.exception("offline auto reply failed")
+    finally:
+        if _PENDING_AWAY.get(key) is asyncio.current_task():
+            _PENDING_AWAY.pop(key, None)
+
+
 async def auto_replies(message, owner):
-    """Keyword replies first; otherwise the away reply (once per chat per cooldown)."""
+    """Keyword replies first. Then the away reply: at once when .afk / the schedule is on,
+    otherwise (offline auto reply) as soon as the owner has been idle for OFFLINE_DELAY."""
     cid, chat_id = message.business_connection_id, message.chat.id
     text = message.text or message.caption or ""
     if text:
@@ -3484,19 +3658,23 @@ async def auto_replies(message, owner):
                     await _send_as_owner(cid, chat_id, reply)
                     log_activity(owner, "keyword reply", chat_id, plain_label(message.chat), keyword)
                 return
-    if afk_active(owner):
-        k, t = (cid, chat_id), time.time()
-        if t - _AFK_LAST.get(k, 0) >= AFK_COOLDOWN:
-            _AFK_LAST[k] = t
-            await _send_as_owner(cid, chat_id, afk_text_for(cid, chat_id, owner))
-            log_activity(owner, "away reply", chat_id, plain_label(message.chat))
+    if afk_active(owner):                                  # forced: even while you are online
+        return await send_away(cid, message.chat, owner, offline=False)
+    key = (cid, chat_id)
+    if not afk_get(owner)["offline_on"] or key in _PENDING_AWAY or not away_due(key, owner, True):
+        return
+    if offline_wait(owner) <= 0:
+        return await send_away(cid, message.chat, owner, offline=True)
+    _PENDING_AWAY[key] = asyncio.create_task(_away_later(cid, message.chat, owner))
 
 
 async def cmd_afk(message, cid, uid, rest, cmd):
     await _delete_biz(cid, [message.message_id])
     if cmd == ".back" or rest.strip().lower() in ("off", "stop"):
         afk_set(uid, enabled=0, until=None)
-        return await notice(uid, f"{E('ok')} {sc('Away mode is off.')}", ttl=8)
+        reset_away(uid)
+        extra = f"\n{sc('Offline auto reply is still on.')}" if afk_get(uid)["offline_on"] else ""
+        return await notice(uid, f"{E('ok')} {sc('Away mode is off.')}{extra}", ttl=8)
     first, _, tail = rest.strip().partition(" ")
     duration = parse_duration(first)
     text = tail.strip() if duration is not None else rest.strip()
@@ -3504,6 +3682,7 @@ async def cmd_afk(message, cid, uid, rest, cmd):
     if text:
         changes["message"] = text[:1000]
     afk_set(uid, **changes)
+    reset_away(uid)
     until = f" ({sc('until')} {fmt_local(changes['until'], uid)})" if changes["until"] else ""
     await notice(uid, f"{E('ok')} {sc('Away mode is on')}{until}\n{esc(afk_text_for(cid, message.chat.id, uid))}", ttl=12)
 
@@ -3678,7 +3857,8 @@ async def do_panic(uid):
         shh_drop(key)
     with db() as con:
         scheduled = con.execute("DELETE FROM scheduled WHERE owner_id=? AND kind='send'", (uid,)).rowcount
-    afk_set(uid, enabled=0, until=None, sched_on=0)
+    afk_set(uid, enabled=0, until=None, sched_on=0, offline_on=0)
+    reset_away(uid)
     log_activity(uid, "panic", detail=f"{len(jobs)} repeaters, {len(keys)} shh, {scheduled} scheduled")
     return len(jobs), len(keys), scheduled
 
@@ -4056,26 +4236,39 @@ def afk_text_screen(uid):
     manual = afk_manual_active(cfg)
     sched = f"{cfg['start_min'] // 60:02d}:{cfg['start_min'] % 60:02d} - {cfg['end_min'] // 60:02d}:{cfg['end_min'] % 60:02d}" \
         if cfg["start_min"] is not None and cfg["end_min"] is not None else sc("not set")
+    if afk_active(uid):
+        status = sc("Replying")
+    elif cfg["offline_on"]:
+        status = sc("Waiting until you are offline")
+    else:
+        status = sc("Off")
     lines = [
         bq(f"{E('chat')} {sc('Auto reply (away mode)')}"), "",
-        row("ok" if afk_active(uid) else "err", "Status", sc("Replying") if afk_active(uid) else sc("Off")),
-        row("bolt", "Manual", sc("on") if manual else sc("off")),
+        row("ok" if afk_active(uid) or cfg["offline_on"] else "err", "Status", status),
+        row("time", "Offline Reply", sc("on") if cfg["offline_on"] else sc("off")),
+        row("bolt", "Appear Offline", sc("on") if manual else sc("off")),
         row("calendar", "Schedule", f"{sched} ({sc('on') if cfg['sched_on'] else sc('off')})"),
         row("globe", "Timezone", fmt_tz(user_tz(uid))),
         row("pin", "Message", esc((cfg["message"] or AFK_DEFAULT_TEXT)[:120])),
         SEP,
-        sc("People who message you get this reply once every 6 hours."),
+        sc("Offline Reply: answers when you have sent nothing for") + f" {fmt_interval(OFFLINE_DELAY, None)}.",
+        sc("Appear Offline: answers at once, even while you are online."),
+        sc("Telegram does not show bots your online status, so only the messages you send and your taps in this bot count."),
+        SEP,
         sc("In a chat:"),
-        "<code>.afk 2h in a meeting</code>  <code>.back</code>",
+        "<code>.afk</code>  <code>.afk 2h in a meeting</code>  <code>.back</code>",
         "<code>.afkhere message</code> " + sc("(only for that chat)"),
     ]
     return "\n".join(lines)
 
 
 def afk_keyboard(uid):
-    manual = afk_manual_active(afk_get(uid))
+    cfg = afk_get(uid)
+    offline, manual = bool(cfg["offline_on"]), afk_manual_active(cfg)
     return InlineKeyboardMarkup(inline_keyboard=[
-        [btn("Turn Off Now" if manual else "Turn On Now", "err" if manual else "ok", callback_data="afktoggle")],
+        [btn("Offline Reply: Turn Off" if offline else "Offline Reply: Turn On",
+             "err" if offline else "ok", callback_data="offtoggle")],
+        [btn("I'm Back" if manual else "Appear Offline Now", "ok" if manual else "bolt", callback_data="afktoggle")],
         [btn("Set Message", "pin", callback_data="afkmsg"), btn("Schedule", "calendar", callback_data="afksched")],
         [btn("Timezone", "globe", callback_data="afktz")],
         [btn("Main Menu", "home", callback_data="home")],
@@ -4095,6 +4288,15 @@ async def afk_toggle(callback: CallbackQuery, state: FSMContext):
         afk_set(uid, enabled=0, until=None)
     else:
         afk_set(uid, enabled=1, until=None)
+    reset_away(uid)
+    await open_screen(callback, state, afk_text_screen(uid), afk_keyboard(uid))
+
+
+@dp.callback_query(F.data == "offtoggle")
+async def offline_toggle(callback: CallbackQuery, state: FSMContext):
+    uid = callback.from_user.id
+    afk_set(uid, offline_on=0 if afk_get(uid)["offline_on"] else 1)
+    reset_away(uid)
     await open_screen(callback, state, afk_text_screen(uid), afk_keyboard(uid))
 
 
@@ -4168,7 +4370,7 @@ def tools_text():
 
 def tools_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [btn("Trigger Words", "bolt", callback_data="trgmenu"), btn("Call History", "chat", callback_data="callmenu")],
+        [btn("Trigger Words", "bolt", callback_data="trgmenu")],
         [btn("Keyword Replies", "bolt", callback_data="kwmenu"), btn("Snippets", "pin", callback_data="snmenu")],
         [btn("Scheduled", "time", callback_data="schmenu"), btn("Activity", "list", callback_data="actmenu")],
         [btn("Commands", "play", callback_data="helpmenu"), btn("Panic", "ban", style="danger", callback_data="panicbtn")],
@@ -4292,26 +4494,6 @@ async def trg_delete(callback: CallbackQuery, state: FSMContext):
     uid = callback.from_user.id
     remove_trigger(uid, callback.data.split(":", 1)[1])
     await open_screen(callback, state, trg_text(uid), trg_keyboard(uid))
-
-
-# ---- Call history screen ---------------------------------------------------------------
-def calls_text(uid):
-    with db() as con:
-        rows = con.execute("SELECT * FROM call_log WHERE user_id=? ORDER BY ts DESC LIMIT 20", (uid,)).fetchall()
-    lines = [bq(f"{E('chat')} {sc('Call history')}"), ""]
-    for r in rows:
-        dur = f" · {r['duration'] // 60:02d}:{r['duration'] % 60:02d}" if r["duration"] else ""
-        lines.append(f"{fmt_local(r['ts'], uid)} · <b>{sc((r['direction'] or 'call').capitalize())}</b> "
-                     f"➛ {chat_ref(r['chat_id'], r['chat_label'])}{dur}")
-    if not rows:
-        lines.append(sc("Nothing yet."))
-    lines += [SEP, sc("Every call in your connected chats is recorded here automatically.")]
-    return "\n".join(lines)
-
-
-@dp.callback_query(F.data == "callmenu")
-async def call_menu(callback: CallbackQuery, state: FSMContext):
-    await open_screen(callback, state, calls_text(callback.from_user.id), back_keyboard(back_to("toolsmenu")))
 
 
 # keyword replies
@@ -4529,6 +4711,26 @@ def _update_user(update):
 dp.update.outer_middleware(LangMiddleware())
 
 
+class ActivityMiddleware(BaseMiddleware):
+    """Remembers when each account owner last did something (used by the offline auto reply)."""
+    async def __call__(self, handler, update, data):
+        biz = update.business_message
+        if biz and biz.from_user:
+            # replies sent by this bot, and Telegram's own automatic messages, are not activity
+            if (biz.from_user.id == conn_owner(biz.business_connection_id)
+                    and not biz.sender_business_bot and not biz.is_from_offline):
+                mark_active(biz.from_user.id)
+        else:
+            obj = update.message or update.callback_query
+            if obj and obj.from_user:
+                mark_active(obj.from_user.id)
+        return await handler(update, data)
+
+
+dp.update.outer_middleware(ActivityMiddleware())
+dp.update.outer_middleware(ForceJoinMiddleware())
+
+
 # ---- Contact the admin through the bot (user <-> admin conversation) -------------------
 _CONTACT_LAST = {}
 
@@ -4704,6 +4906,10 @@ async def run_due_jobs():
         uid, cid = r["owner_id"], r["connection_id"]
         if conn_owner(cid) is None:
             continue
+        if r["kind"] == "send" and not await membership_ok(uid):
+            with use_lang(uid):
+                await send_join_panel(uid)
+            continue
         try:
             if r["kind"] == "send":
                 await _send_as_owner(cid, r["chat_id"], r["text"])
@@ -4734,7 +4940,6 @@ def purge_old():
     with db() as con:
         con.execute("DELETE FROM msg_cache WHERE sent_at<?", (cutoff,))
         con.execute("DELETE FROM activity WHERE ts<?", (time.time() - 30 * 86400,))
-        con.execute("DELETE FROM call_log WHERE ts<?", (time.time() - 30 * 86400,))
 
 
 async def housekeeping_loop():
@@ -5015,7 +5220,7 @@ async def main():
     await dp.start_polling(
         bot,
         allowed_updates=["message", "business_connection", "business_message", "edited_business_message",
-                         "deleted_business_messages", "callback_query"]
+                         "deleted_business_messages", "callback_query", "chat_member"]
     )
 
 
