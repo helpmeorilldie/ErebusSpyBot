@@ -73,7 +73,7 @@ OWNER_ID = int(os.getenv("OWNER_ID", "0"))
 CHANNEL = os.getenv("CHANNEL", "@linksfromerebus")
 GROUP = os.getenv("GROUP", "@ecochamber")
 DB_PATH = Path(os.getenv("DB_PATH", "bot_data.sqlite3"))
-FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "10"))  # default for every free user
+FREE_DAILY_LIMIT = int(os.getenv("FREE_DAILY_LIMIT", "20"))  # default for every free user
 
 # ---- Media storage ------------------------------------------------------------
 # SAVE_MEDIA_LOCALLY = False (default): archived files are downloaded only as TEMPORARY files,
@@ -936,6 +936,10 @@ def init_db():
             PRIMARY KEY(user_id, word)
         );
         DROP TABLE IF EXISTS call_log;
+        CREATE TABLE IF NOT EXISTS ban_notices (
+            user_id INTEGER NOT NULL, chat TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+            ts REAL NOT NULL, PRIMARY KEY(user_id, chat)
+        );
         DELETE FROM activity WHERE kind='call';
         """)
 
@@ -954,6 +958,8 @@ def init_db():
 
         add_col("ax_config", "interval_max", "REAL")
         add_col("afk_config", "offline_on", "INTEGER NOT NULL DEFAULT 0")
+        add_col("afk_config", "media_type", "TEXT")
+        add_col("afk_config", "media_id", "TEXT")
         for col, ddl in (("until", "REAL"), ("allow_words", "TEXT"), ("allow_media", "TEXT"),
                          ("log", "INTEGER NOT NULL DEFAULT 0"), ("label", "TEXT")):
             add_col("shh_chats", col, ddl)
@@ -1223,9 +1229,25 @@ def use_lang(user_id):
         _LANG.reset(token)
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 def user_tz(user_id):
-    row = get_user(user_id)
-    return int(row["tz_offset"]) if row and row["tz_offset"] is not None else 0
+    """Everything in the bot runs on Indian Standard Time (UTC+5:30)."""
+    return 330
+
+
+def fmt_dt(dt):
+    """datetime (UTC) -> '08 Dec 2026, 05:30 AM IST'"""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(IST).strftime("%d %b %Y, %I:%M %p IST")
+
+
+def fmt_clock(minutes):
+    """minutes after midnight -> '10:30 PM'"""
+    h, m = divmod(int(minutes), 60)
+    return f"{(h % 12) or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
 
 
 def fmt_tz(minutes):
@@ -1245,8 +1267,8 @@ def parse_tz(text):
 
 
 def fmt_local(ts, user_id, with_date=True):
-    local = datetime.fromtimestamp(ts, timezone.utc) + timedelta(minutes=user_tz(user_id))
-    return local.strftime("%d %b %H:%M" if with_date else "%H:%M")
+    local = datetime.fromtimestamp(ts, IST)
+    return local.strftime("%d %b, %I:%M %p IST" if with_date else "%I:%M %p IST")
 
 
 _DUR_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.I)
@@ -1260,11 +1282,20 @@ def parse_duration(text):
 
 
 def parse_clock(text):
-    m = re.fullmatch(r"(\d{1,2}):(\d{2})", (text or "").strip())
-    if not m:
+    """'22:30', '10:30 pm', '10pm', '7 am' -> minutes after midnight (or None)."""
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*([ap]m)?", (text or "").strip().lower())
+    if not m or (m.group(2) is None and m.group(3) is None):
         return None
-    h, mi = int(m.group(1)), int(m.group(2))
-    return h * 60 + mi if h < 24 and mi < 60 else None
+    h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if mi >= 60:
+        return None
+    if ap:
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if ap == "pm" else 0)
+    elif h >= 24:
+        return None
+    return h * 60 + mi
 
 
 def parse_when(token, user_id):
@@ -1485,28 +1516,115 @@ def _member_state(member):
 
 
 async def membership_status(user_id, fresh=False):
-    """'ok' only if the user is inside EVERY required chat. The bot must be an admin in all of them."""
+    """'ok' if the user is inside every required chat OR is banned from one (banned users keep
+    using the bot, the admin is told and decides). 'left' if they simply have not joined."""
     if user_id == OWNER_ID:
         return "ok"
     cached = _MEMBER_CACHE.get(user_id)
     age = time.time() - cached[1] if cached else None
     if cached and not fresh and age < (MEMBER_CACHE_SECONDS if cached[0] == "ok" else 5):
         return cached[0]
-    states = []
+    states, banned = [], []
     for chat in REQUIRED_CHATS:
         try:
-            states.append(_member_state(await bot.get_chat_member(chat_id=chat, user_id=user_id)))
+            st = _member_state(await bot.get_chat_member(chat_id=chat, user_id=user_id))
         except TelegramBadRequest as e:
             logging.warning("Membership check for %s in %s: %s", user_id, chat, e)
-            states.append("left")
+            st = "left"
         except Exception:
             logging.exception("Membership check failed for %s", chat)
             if cached and cached[0] == "ok" and age < MEMBER_ERROR_GRACE:
                 return "ok"
             return "left"
-    status = "banned" if "banned" in states else "left" if "left" in states else "ok"
+        states.append(st)
+        if st == "banned":
+            banned.append(chat)
+    status = "left" if "left" in states else "ok"
     _MEMBER_CACHE[user_id] = (status, time.time())
+    if banned and status == "ok":
+        _TASKS.add(t := asyncio.create_task(report_bans(user_id, banned)))
+        t.add_done_callback(_TASKS.discard)
+    elif not banned:
+        clear_bans(user_id)
     return status
+
+
+_BAN_SEEN = {}                 # user id -> chats whose ban the admin has already been told about
+
+
+def clear_bans(user_id):
+    """The user is not banned any more: forget it, so a new ban is reported again."""
+    if _BAN_SEEN.pop(user_id, None) is not None:
+        with db() as con:
+            con.execute("DELETE FROM ban_notices WHERE user_id=?", (user_id,))
+
+
+def _chat_name(chat):
+    return str(chat) if str(chat).startswith("@") else f"@{chat}" if not str(chat).lstrip("-").isdigit() else str(chat)
+
+
+async def report_bans(user_id, chats):
+    """Tell the admin (once per ban) that someone banned from a required chat is using the bot."""
+    seen = _BAN_SEEN.setdefault(user_id, set())
+    new = [c for c in chats if str(c) not in seen]
+    if not new or user_id == OWNER_ID:
+        return
+    with db() as con:
+        for c in new:
+            con.execute("INSERT OR IGNORE INTO ban_notices(user_id, chat, status, ts) VALUES(?,?,?,?)",
+                        (user_id, str(c), "pending", time.time()))
+    seen.update(str(c) for c in new)
+    try:
+        with use_lang(OWNER_ID):
+            text = "\n".join([
+                bq(f"{E('ban')} {sc('Banned user is using the bot')}"), "",
+                row("user", "User", db_user_link(user_id)),
+                row("id", "ID", f"<code>{user_id}</code>"),
+                row("channel", "Banned In", ", ".join(esc(_chat_name(c)) for c in new)),
+                SEP,
+                sc("He can still use the bot. Unban him in the chat, or ignore this."),
+            ])
+            kb = InlineKeyboardMarkup(inline_keyboard=[[
+                btn("Unban", "ok", style="success", callback_data=f"banunban:{user_id}"),
+                btn("Ignore", "err", callback_data=f"banignore:{user_id}")]])
+            await bot.send_message(OWNER_ID, text, reply_markup=kb)
+    except Exception:
+        logging.exception("could not tell the admin about a banned user")
+
+
+@dp.callback_query(F.data.startswith("banunban:"))
+async def ban_unban(callback: CallbackQuery):
+    if not await admin_only(callback):
+        return
+    uid = int(callback.data.split(":")[1])
+    done, failed = [], []
+    for chat in REQUIRED_CHATS:
+        try:
+            await bot.unban_chat_member(chat_id=chat, user_id=uid, only_if_banned=True)
+            done.append(chat)
+        except Exception:
+            logging.exception("unban of %s in %s failed", uid, chat)
+            failed.append(chat)
+    clear_bans(uid)
+    _MEMBER_CACHE.pop(uid, None)
+    lines = [bq(f"{E('ok') if not failed else E('warn')} {sc('Unbanned') if not failed else sc('Unban failed in some chats')}"), "",
+             row("user", "User", db_user_link(uid))]
+    if failed:
+        lines.append(row("warn", "Failed", ", ".join(esc(_chat_name(c)) for c in failed)))
+        lines.append(sc("Give the bot the Ban users admin right there."))
+    await safe_edit(callback, "\n".join(lines))
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("banignore:"))
+async def ban_ignore(callback: CallbackQuery):
+    if not await admin_only(callback):
+        return
+    uid = int(callback.data.split(":")[1])
+    with db() as con:
+        con.execute("UPDATE ban_notices SET status='ignored' WHERE user_id=?", (uid,))
+    await safe_edit(callback, f"{E('err')} {sc('Ignored')} ➛ {db_user_link(uid)}")
+    await callback.answer()
 
 
 async def membership_ok(user_id, fresh=False):
@@ -1514,10 +1632,7 @@ async def membership_ok(user_id, fresh=False):
 
 
 def join_screen(user_id, first_visit=False):
-    text = join_text(first_visit)
-    if _MEMBER_CACHE.get(user_id, ("",))[0] == "banned":
-        text += "\n\n" + f"{E('ban')} <b>{sc('You are banned from our channel or group. Access stays locked until you are unbanned.')}</b>"
-    return text
+    return join_text(first_visit)
 
 
 def stop_user_jobs(user_id):
@@ -1525,7 +1640,6 @@ def stop_user_jobs(user_id):
     for job in [j for j in _AX_JOBS.values() if j.uid == user_id]:
         if job.task:
             job.task.cancel()
-    cancel_pending_away(user_id)
 
 
 async def send_join_panel(user_id):
@@ -1545,7 +1659,7 @@ class ForceJoinMiddleware(BaseMiddleware):
             words = (message.text or "").split(maxsplit=1)
             first = words[0].split("@")[0].lower() if words else ""
             uid = message.from_user.id
-            if first in ("/start", "/panic") or await membership_ok(uid):
+            if first in ("/start", "/panic", "/dev") or await membership_ok(uid):
                 return await handler(update, data)
             await self._reset(data)
             stop_user_jobs(uid)
@@ -1594,13 +1708,21 @@ def _is_required_chat(chat):
 
 @dp.chat_member()
 async def on_required_member(event: ChatMemberUpdated):
-    """Someone joined, left or was banned in a required chat: apply it immediately."""
+    """Someone joined, left or was banned in a required chat. A ban keeps access (the admin is
+    told); leaving locks the bot until they join again."""
     if not _is_required_chat(event.chat):
         return
     uid = event.new_chat_member.user.id
     _MEMBER_CACHE.pop(uid, None)
-    if uid == OWNER_ID or _member_state(event.new_chat_member) == "ok":
+    if uid == OWNER_ID:
         return
+    new = _member_state(event.new_chat_member)
+    if new == "banned":
+        if get_user(uid):
+            await report_bans(uid, [event.chat.username and f"@{event.chat.username}" or event.chat.id])
+        return
+    if new == "ok":
+        return                               # joined or unbanned: nothing to do
     if _member_state(event.old_chat_member) != "ok" or not get_user(uid):
         return
     stop_user_jobs(uid)
@@ -1617,7 +1739,7 @@ async def notify_premium(user_id, expiry):
                 bq(f"{E('party')} {sc('Congratulations!')}"),
                 head("star", "Premium Activated", " ❗️"),
                 "",
-                row("calendar", "Valid Till", f"{expiry:%Y-%m-%d %H:%M} UTC"),
+                row("calendar", "Valid Till", f"{fmt_dt(expiry)}"),
                 row("bolt", "Daily Limit", sc("Unlimited")),
                 row("trash", "Deleted Saver", sc("Active")),
             ])
@@ -1709,9 +1831,7 @@ async def check_join(callback: CallbackQuery):
             await send_trigger_intro(uid)
     else:
         await safe_edit(callback, join_screen(uid), join_keyboard())
-        banned = _MEMBER_CACHE.get(uid, ("",))[0] == "banned"
-        await callback.answer("You are banned from our channel or group." if banned
-                              else "You must join both chats first.", show_alert=True)
+        await callback.answer("You must join both chats first.", show_alert=True)
 
 
 @dp.callback_query(F.data == "home")
@@ -1739,7 +1859,7 @@ async def my_premium(callback: CallbackQuery):
         text = "\n".join([
             bq(f"{E('star')} {sc('Premium member')}"),
             "",
-            row("calendar", "Active Until", f"{expiry:%Y-%m-%d %H:%M} UTC"),
+            row("calendar", "Active Until", f"{fmt_dt(expiry)}"),
             row("bolt", "Daily Limit", sc("Unlimited")),
             row("camera", "Used Today", daily_count(uid)),
             row("trash", "Deleted Saver", pro_status_text(uid)),
@@ -2001,9 +2121,9 @@ def user_info_text(user):
         "",
         row("id", "ID", f"<code>{uid}</code>"),
         row("ban", "Banned", sc(str(bool(user["banned"])))),
-        row("star", "Premium", f"{expiry:%Y-%m-%d %H:%M} UTC" if expiry else sc("No")),
-        row("gift", "Free Trial", f"{trial:%Y-%m-%d %H:%M} UTC" if trial else sc("No")),
-        row("bolt", "Trigger Trial", f"{cmd_trial:%Y-%m-%d %H:%M} UTC" if cmd_trial else sc("No")),
+        row("star", "Premium", f"{fmt_dt(expiry)}" if expiry else sc("No")),
+        row("gift", "Free Trial", f"{fmt_dt(trial)}" if trial else sc("No")),
+        row("bolt", "Trigger Trial", f"{fmt_dt(cmd_trial)}" if cmd_trial else sc("No")),
         row("bolt", "Trigger Words", ", ".join(sorted(user_triggers(uid))) or sc("none")),
         row("trash", "Deleted Saver", sc("On") if user["save_deleted"] else sc("Off")),
         row("globe", "Language", esc(user["lang"])),
@@ -2011,8 +2131,8 @@ def user_info_text(user):
         row("camera", "Used Today", daily_count(uid)),
         row("box", "Total Archived", total),
         row("link", "Connections", conns),
-        row("calendar", "Joined", user["joined_at"][:16].replace("T", " ")),
-        row("time", "Last Seen", user["last_seen"][:16].replace("T", " ")),
+        row("calendar", "Joined", fmt_dt(datetime.fromisoformat(user["joined_at"]))),
+        row("time", "Last Seen", fmt_dt(datetime.fromisoformat(user["last_seen"]))),
     ])
 
 
@@ -2722,7 +2842,7 @@ async def store_media_copy(sent: Message, owner_id, chat, media_type):
         info = "\n".join([
             row("user", "Owner", f"{db_user_link(owner_id)} · <code>{owner_id}</code>"),
             row("chat", "Chat", f"{chat_link(chat)} · <code>{chat.id}</code>"),
-            row("box", media_type, f"{now():%Y-%m-%d %H:%M} UTC"),
+            row("box", media_type, f"{fmt_dt(now())}"),
         ])
         copied = await bot.copy_message(
             MEDIA_CHAT_ID, from_chat_id=sent.chat.id, message_id=sent.message_id,
@@ -2756,8 +2876,9 @@ async def store_media_copy(sent: Message, owner_id, chat, media_type):
 # ============================================================================
 AX_MIN_INTERVAL = 0.1         # seconds (the only limit; Telegram itself may slow you down)
 AX_WARNING = "Spamming can get your Telegram account limited or banned. Use at your own risk."
-AFK_COOLDOWN = 6 * 3600       # at most one away-reply per chat in this time (see away_due)
-OFFLINE_DELAY = int(os.getenv("OFFLINE_DELAY_SECONDS", "120"))   # idle time before you count as offline
+OFFLINE_DELAY = int(os.getenv("OFFLINE_DELAY_SECONDS", "360"))   # 6 min without activity = offline
+AWAY_INTERVAL = int(os.getenv("AWAY_INTERVAL_SECONDS", "600"))   # one away reply per person per 10 min
+AWAY_MEDIA_MAX = 20 * 1024 * 1024                                # biggest file allowed in the reply
 AFK_DEFAULT_TEXT = "I am currently offline. I will reply as soon as I am back."
 KW_COOLDOWN = 60              # seconds, per chat and keyword
 ANTISPAM_LIMIT, ANTISPAM_WINDOW = 5, 10   # more than 5 messages in 10 s from one person
@@ -2781,8 +2902,7 @@ _CONN_OWNER = {}              # connection_id -> owner user id
 _FLOOD = {}                   # (cid, chat_id) -> recent message times
 _AFK_LAST = {}                # (cid, chat_id) -> last away reply
 _LAST_ACTIVE = {}             # owner id -> when they last sent something
-_PENDING_AWAY = {}            # (cid, chat_id) -> task waiting for the owner to count as offline
-_STARTED = time.time()        # after a restart nobody counts as offline before OFFLINE_DELAY
+_STARTED = time.time()        # activity during a restart is unknown: count as active until OFFLINE_DELAY passes
 _KW_LAST = {}                 # (cid, chat_id, keyword) -> last reply
 _KW = {}                      # owner id -> [(keyword, reply)]
 _UPSELL_LAST = {}             # owner id -> last "unlock premium" notice
@@ -2805,6 +2925,9 @@ def load_runtime_state():
                 "nolinks": bool(r["no_links"]), "antispam": bool(r["antispam"])}
         for r in con.execute("SELECT connection_id, owner_id FROM business_connections WHERE is_enabled=1"):
             _CONN_OWNER[r["connection_id"]] = r["owner_id"]
+        _BAN_SEEN.clear()
+        for r in con.execute("SELECT user_id, chat FROM ban_notices"):
+            _BAN_SEEN.setdefault(r["user_id"], set()).add(r["chat"])
         for r in con.execute("SELECT user_id, word FROM triggers"):
             _TRIGGERS.setdefault(r["user_id"], set()).add(r["word"])
 
@@ -3464,7 +3587,8 @@ async def on_deleted(event: BusinessMessagesDeleted):
 # ---------------------------------------------------------------------------------
 # Away auto-reply (.afk), keyword replies, snippets
 # ---------------------------------------------------------------------------------
-AFK_FIELDS = ("enabled", "message", "until", "sched_on", "start_min", "end_min", "offline_on")
+AFK_FIELDS = ("enabled", "message", "until", "sched_on", "start_min", "end_min", "offline_on",
+              "media_type", "media_id")
 
 
 def afk_get(uid):
@@ -3472,7 +3596,7 @@ def afk_get(uid):
         r = con.execute("SELECT * FROM afk_config WHERE user_id=?", (uid,)).fetchone()
     if not r:
         return {"enabled": 0, "message": None, "until": None, "sched_on": 0, "start_min": None,
-                "end_min": None, "offline_on": 0}
+                "end_min": None, "offline_on": 0, "media_type": None, "media_id": None}
     return {k: r[k] for k in AFK_FIELDS}
 
 
@@ -3579,45 +3703,52 @@ def snippet_remove(uid, name):
         return con.execute("DELETE FROM snippets WHERE user_id=? AND name=?", (uid, name.strip().lstrip(".").lower())).rowcount
 
 
-def cancel_pending_away(owner):
-    for key in [k for k in _PENDING_AWAY if conn_owner(k[0]) == owner]:
-        _PENDING_AWAY.pop(key).cancel()
-
-
 def mark_active(owner):
-    """The owner just did something, so they are online: waiting offline replies are dropped."""
+    """The owner just did something (sent / edited a message, tapped a button): they are online."""
     _LAST_ACTIVE[owner] = time.time()
-    cancel_pending_away(owner)
+
+
+def is_offline(owner):
+    """No activity for OFFLINE_DELAY seconds (counted from the bot start at the earliest)."""
+    return time.time() - max(_LAST_ACTIVE.get(owner, 0), _STARTED) >= OFFLINE_DELAY
 
 
 def reset_away(owner):
     """Away settings changed: forget who already got a reply, so the new setting works at once."""
-    cancel_pending_away(owner)
     for key in [k for k in _AFK_LAST if conn_owner(k[0]) == owner]:
         _AFK_LAST.pop(key)
 
 
-def offline_wait(owner):
-    """Seconds until the owner counts as offline (0 = offline now)."""
-    return max(0.0, _LAST_ACTIVE.get(owner, _STARTED) + OFFLINE_DELAY - time.time())
+def away_due(key):
+    """Each person gets the reply once, and again only after AWAY_INTERVAL, however many messages."""
+    return time.time() - _AFK_LAST.get(key, 0) >= AWAY_INTERVAL
 
 
-def away_due(key, owner, offline):
-    """One reply per chat per AFK_COOLDOWN. In offline mode a new reply is also allowed
-    once the owner has been online again since the last one."""
-    last = _AFK_LAST.get(key)
-    if last is None or time.time() - last >= AFK_COOLDOWN:
-        return True
-    return offline and _LAST_ACTIVE.get(owner, 0) > last
+def afk_custom_text(cid, chat_id):
+    with db() as con:
+        r = con.execute("SELECT message FROM afk_chat WHERE connection_id=? AND chat_id=?", (cid, chat_id)).fetchone()
+    return r["message"] if r else None
 
 
-async def send_away(cid, chat, owner, offline):
+async def send_away(cid, chat, owner):
     key = (cid, chat.id)
-    if not away_due(key, owner, offline):
+    if not away_due(key):
         return
-    _AFK_LAST[key] = time.time()
+    _AFK_LAST[key] = time.time()                   # set first, so a burst of messages sends only one
+    cfg = afk_get(owner)
+    custom = afk_custom_text(cid, chat.id)
     try:
-        await _send_as_owner(cid, chat.id, afk_text_for(cid, chat.id, owner))
+        if cfg["media_type"] and cfg["media_id"] and not custom:
+            caption = cfg["message"] or ""
+            try:
+                await _ax_send(cid, chat.id, {"t": cfg["media_type"], "id": cfg["media_id"], "c": caption[:1024]})
+                if caption and cfg["media_type"] in ("sticker", "video_note"):
+                    await _send_as_owner(cid, chat.id, caption)
+            except TelegramBadRequest:
+                logging.exception("away media could not be sent, sending text only")
+                await _send_as_owner(cid, chat.id, caption or AFK_DEFAULT_TEXT)
+        else:
+            await _send_as_owner(cid, chat.id, custom or cfg["message"] or AFK_DEFAULT_TEXT)
     except Exception:
         _AFK_LAST.pop(key, None)
         logging.exception("away reply failed (needs the 'Reply to messages' permission)")
@@ -3625,27 +3756,9 @@ async def send_away(cid, chat, owner, offline):
     log_activity(owner, "away reply", chat.id, plain_label(chat))
 
 
-async def _away_later(cid, chat, owner):
-    key = (cid, chat.id)
-    try:
-        while (wait := offline_wait(owner)) > 0:
-            await asyncio.sleep(wait)
-        # everything may have changed while we were waiting, so check again
-        row_ = get_user(owner)
-        if (not afk_get(owner)["offline_on"] or not row_ or row_["banned"] or key in _SHH
-                or not get_connection(cid) or not await membership_ok(owner)):
-            return
-        await send_away(cid, chat, owner, offline=True)
-    except Exception:
-        logging.exception("offline auto reply failed")
-    finally:
-        if _PENDING_AWAY.get(key) is asyncio.current_task():
-            _PENDING_AWAY.pop(key, None)
-
-
 async def auto_replies(message, owner):
-    """Keyword replies first. Then the away reply: at once when .afk / the schedule is on,
-    otherwise (offline auto reply) as soon as the owner has been idle for OFFLINE_DELAY."""
+    """Keyword replies first. Then the away reply, when .afk / the schedule is on, or when the
+    Offline Reply is on and the owner has had no activity for OFFLINE_DELAY."""
     cid, chat_id = message.business_connection_id, message.chat.id
     text = message.text or message.caption or ""
     if text:
@@ -3658,14 +3771,8 @@ async def auto_replies(message, owner):
                     await _send_as_owner(cid, chat_id, reply)
                     log_activity(owner, "keyword reply", chat_id, plain_label(message.chat), keyword)
                 return
-    if afk_active(owner):                                  # forced: even while you are online
-        return await send_away(cid, message.chat, owner, offline=False)
-    key = (cid, chat_id)
-    if not afk_get(owner)["offline_on"] or key in _PENDING_AWAY or not away_due(key, owner, True):
-        return
-    if offline_wait(owner) <= 0:
-        return await send_away(cid, message.chat, owner, offline=True)
-    _PENDING_AWAY[key] = asyncio.create_task(_away_later(cid, message.chat, owner))
+    if afk_active(owner) or (afk_get(owner)["offline_on"] and is_offline(owner)):
+        await send_away(cid, message.chat, owner)
 
 
 async def cmd_afk(message, cid, uid, rest, cmd):
@@ -4234,26 +4341,28 @@ async def del_toggle(callback: CallbackQuery, state: FSMContext):
 def afk_text_screen(uid):
     cfg = afk_get(uid)
     manual = afk_manual_active(cfg)
-    sched = f"{cfg['start_min'] // 60:02d}:{cfg['start_min'] % 60:02d} - {cfg['end_min'] // 60:02d}:{cfg['end_min'] % 60:02d}" \
+    sched = f"{fmt_clock(cfg['start_min'])} - {fmt_clock(cfg['end_min'])}" \
         if cfg["start_min"] is not None and cfg["end_min"] is not None else sc("not set")
     if afk_active(uid):
         status = sc("Replying")
     elif cfg["offline_on"]:
-        status = sc("Waiting until you are offline")
+        status = sc("Replying") + " (" + sc("offline") + ")" if is_offline(uid) else sc("Waiting until you are offline")
     else:
         status = sc("Off")
+    media = sc(cfg["media_type"].replace("_", " ")) if cfg["media_type"] else sc("none")
     lines = [
         bq(f"{E('chat')} {sc('Auto reply (away mode)')}"), "",
         row("ok" if afk_active(uid) or cfg["offline_on"] else "err", "Status", status),
         row("time", "Offline Reply", sc("on") if cfg["offline_on"] else sc("off")),
         row("bolt", "Appear Offline", sc("on") if manual else sc("off")),
         row("calendar", "Schedule", f"{sched} ({sc('on') if cfg['sched_on'] else sc('off')})"),
-        row("globe", "Timezone", fmt_tz(user_tz(uid))),
+        row("box", "Media", media),
         row("pin", "Message", esc((cfg["message"] or AFK_DEFAULT_TEXT)[:120])),
         SEP,
-        sc("Offline Reply: answers when you have sent nothing for") + f" {fmt_interval(OFFLINE_DELAY, None)}.",
-        sc("Appear Offline: answers at once, even while you are online."),
-        sc("Telegram does not show bots your online status, so only the messages you send and your taps in this bot count."),
+        sc(f"Offline Reply: after {OFFLINE_DELAY // 60} min without any activity, people who message you get this reply."),
+        sc(f"Each person gets it once, then again only after {AWAY_INTERVAL // 60} min."),
+        sc("Appear Offline: replies at once, even while you are online."),
+        sc("Activity = messages you send or edit and your taps in this bot. Telegram does not tell bots when you read or react, so that cannot be seen."),
         SEP,
         sc("In a chat:"),
         "<code>.afk</code>  <code>.afk 2h in a meeting</code>  <code>.back</code>",
@@ -4270,7 +4379,7 @@ def afk_keyboard(uid):
              "err" if offline else "ok", callback_data="offtoggle")],
         [btn("I'm Back" if manual else "Appear Offline Now", "ok" if manual else "bolt", callback_data="afktoggle")],
         [btn("Set Message", "pin", callback_data="afkmsg"), btn("Schedule", "calendar", callback_data="afksched")],
-        [btn("Timezone", "globe", callback_data="afktz")],
+        *([[btn("Remove Media", "trash", callback_data="afkmediaoff")]] if cfg["media_type"] else []),
         [btn("Main Menu", "home", callback_data="home")],
     ])
 
@@ -4302,14 +4411,23 @@ async def offline_toggle(callback: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data == "afkmsg")
 async def afk_ask_msg(callback: CallbackQuery, state: FSMContext):
-    await ask(callback, state, UFlow.afk_message, f"{E('pin')} {sc('Send your away message.')}")
+    await ask(callback, state, UFlow.afk_message,
+              f"{E('pin')} {sc('Send your away message.')}\n"
+              f"{sc('You can also send a photo, GIF, video, voice, audio, file or sticker (up to 20 MB). Its caption becomes the message.')}")
+
+
+@dp.callback_query(F.data == "afkmediaoff")
+async def afk_media_off(callback: CallbackQuery, state: FSMContext):
+    uid = callback.from_user.id
+    afk_set(uid, media_type=None, media_id=None)
+    await open_screen(callback, state, afk_text_screen(uid), afk_keyboard(uid))
 
 
 @dp.callback_query(F.data == "afksched")
 async def afk_ask_sched(callback: CallbackQuery, state: FSMContext):
     await ask(callback, state, UFlow.afk_sched,
-              f"{E('calendar')} {sc('Send the daily away hours in your timezone.')}\n"
-              f"{sc('Example:')} <code>22:00-07:00</code>  {sc('or')} <code>off</code>")
+              f"{E('calendar')} {sc('Send the daily away hours in Indian time (IST).')}\n"
+              f"{sc('Example:')} <code>10:00 PM-7:00 AM</code>  {sc('or')} <code>off</code>")
 
 
 @dp.callback_query(F.data == "afktz")
@@ -4323,10 +4441,22 @@ async def afk_ask_tz(callback: CallbackQuery, state: FSMContext):
 async def afk_got_msg(message: Message, state: FSMContext):
     if message.text == "/cancel":
         return await flow_cancel(message, state)
-    if not message.text:
-        return await flow_retry(message, sc("Please send some text."))
     uid = message.from_user.id
-    afk_set(uid, message=message.text[:1000])
+    kind, obj = None, None
+    for k in ("animation", "video", "photo", "document", "voice", "audio", "sticker", "video_note"):
+        obj = getattr(message, k, None)
+        if obj:
+            kind, obj = k, (obj[-1] if k == "photo" else obj)
+            break
+    if kind:
+        if (getattr(obj, "file_size", None) or 0) > AWAY_MEDIA_MAX:
+            return await flow_retry(message, sc("That file is bigger than 20 MB."))
+        afk_set(uid, media_type=kind, media_id=obj.file_id, message=(message.caption or "")[:1000] or None)
+    elif message.text:
+        afk_set(uid, message=message.text[:1000], media_type=None, media_id=None)
+    else:
+        return await flow_retry(message, sc("Please send some text or a photo, GIF, video, voice, audio, file or sticker."))
+    reset_away(uid)
     await flow_end(message, state, afk_text_screen(uid), afk_keyboard(uid))
 
 
@@ -4714,7 +4844,7 @@ dp.update.outer_middleware(LangMiddleware())
 class ActivityMiddleware(BaseMiddleware):
     """Remembers when each account owner last did something (used by the offline auto reply)."""
     async def __call__(self, handler, update, data):
-        biz = update.business_message
+        biz = update.business_message or update.edited_business_message
         if biz and biz.from_user:
             # replies sent by this bot, and Telegram's own automatic messages, are not activity
             if (biz.from_user.id == conn_owner(biz.business_connection_id)
@@ -4828,7 +4958,7 @@ def trial_intro_text(uid):
         lines += ["", f"{E('star')} {sc('It is included in your Premium.')}"]
     elif end:
         lines += ["", f"{E('gift')} <b>{sc('Free trial unlocked')}</b>",
-                  row("calendar", "Trial Ends", f"{end:%d %b %Y %H:%M} UTC"),
+                  row("calendar", "Trial Ends", f"{fmt_dt(end)}"),
                   f"{E('star')} {sc('Keep it after the trial with Premium.')}"]
     return "\n".join(lines)
 
@@ -4858,7 +4988,7 @@ def trigger_intro_text(uid):
         lines += ["", f"{E('star')} {sc('It is included in your Premium.')}"]
     elif end:
         lines += ["", f"{E('gift')} <b>{sc('7 day free trial unlocked')}</b>",
-                  row("calendar", "Trial Ends", f"{end:%d %b %Y %H:%M} UTC"),
+                  row("calendar", "Trial Ends", f"{fmt_dt(end)}"),
                   f"{E('star')} {sc('Keep it after the trial with Premium.')}"]
     return "\n".join(lines)
 
@@ -5028,7 +5158,7 @@ async def archive_reply(message: Message):
             "\n".join([
                 bq(f"{E('warn')} {sc('Daily limit reached')}"),
                 row("bolt", "Limit", f"{limit} {sc('per day')}"),
-                row("time", "Resets", "00:00 UTC"),
+                row("time", "Resets", "05:30 AM IST"),
                 SEP,
                 f"{E('star')} {sc('Go premium for unlimited archives.')}",
             ]),
@@ -5117,7 +5247,7 @@ async def backup_now(reason="auto", force=False):
             name = f"backup_{now():%Y%m%d_%H%M%S}.sqlite3.gz"
             msg = await bot.send_document(
                 BACKUP_CHAT_ID, BufferedInputFile(data, filename=name),
-                caption=f"DB backup ({reason}) {now():%Y-%m-%d %H:%M} UTC",
+                caption=f"DB backup ({reason}) {fmt_dt(now())}",
                 parse_mode=None, disable_notification=True)
             try:
                 await bot.pin_chat_message(BACKUP_CHAT_ID, msg.message_id, disable_notification=True)
@@ -5200,6 +5330,60 @@ async def restore_command(message: Message):
         tmp.unlink(missing_ok=True)
     init_db()
     await notice(message.chat.id, f"{E('ok')} {sc('Database restored.')}", ttl=10)
+
+
+# ---- /dev: about the bot, the developer and uptime ------------------------------------
+BOT_STARTED = time.time()
+DEV_NAME = os.getenv("DEV_NAME", "")           # optional: overrides the name taken from Telegram
+DEV_USERNAME = os.getenv("DEV_USERNAME", "")   # optional: @username of the developer
+
+
+def fmt_uptime(seconds):
+    seconds = int(seconds)
+    d, rem = divmod(seconds, 86400)
+    h, rem = divmod(rem, 3600)
+    m, sec = divmod(rem, 60)
+    parts = [f"{d}d"] if d else []
+    parts += [f"{h}h"] if d or h else []
+    parts += [f"{m}m", f"{sec}s"]
+    return " ".join(parts)
+
+
+async def developer_info():
+    """(name, username) of the developer = the owner account of this bot."""
+    name, username = DEV_NAME, DEV_USERNAME.lstrip("@")
+    if not name or not username:
+        try:
+            chat = await bot.get_chat(OWNER_ID)
+            name = name or chat.full_name or chat.first_name or "Developer"
+            username = username or (chat.username or "")
+        except Exception:
+            logging.info("could not read the developer profile")
+    return name or "Developer", username
+
+
+@dp.message(Command("dev"))
+async def dev_command(message: Message):
+    if not message.from_user:
+        return
+    await tidy(message)
+    name, username = await developer_info()
+    dev = f'<a href="https://t.me/{username}">{esc(name)}</a>' if username else name_link(OWNER_ID, None, name)
+    text = "\n".join([
+        bq(f"{E('bot')} {sc('About this bot')}"), "",
+        head("title", "Media Archive Bot"),
+        sc("Saves photos, videos and files from your chats, keeps deleted and edited messages, and answers for you with auto reply, keyword replies and repeaters."),
+        SEP,
+        row("dev", "Developer", dev),
+        row("time", "Uptime", f"<code>{fmt_uptime(time.time() - BOT_STARTED)}</code>"),
+        row("calendar", "Online Since", fmt_dt(datetime.fromtimestamp(BOT_STARTED, timezone.utc))),
+    ])
+    rows = []
+    if username:
+        rows.append([btn("Developer", "dev", url=f"https://t.me/{username}")])
+    rows.append([btn("Updates", "channel", url=f"https://t.me/{str(CHANNEL).lstrip('@')}"),
+                 btn("Group", "group", url=f"https://t.me/{str(GROUP).lstrip('@')}")])
+    await bot.send_message(message.chat.id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 async def main():
