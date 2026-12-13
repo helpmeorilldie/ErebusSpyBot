@@ -35,7 +35,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
     FSInputFile, BufferedInputFile, BusinessConnection, BusinessMessagesDeleted,
-    ChatMemberUpdated,
+    ChatMemberUpdated, ReplyParameters,
 )
 
 try:
@@ -957,6 +957,10 @@ def init_db():
             return True
 
         add_col("ax_config", "interval_max", "REAL")
+        add_col("msg_cache", "deleted", "INTEGER NOT NULL DEFAULT 0")
+        con.execute("CREATE TABLE IF NOT EXISTS ax_reply (connection_id TEXT NOT NULL, "
+                    "chat_id INTEGER NOT NULL, PRIMARY KEY(connection_id, chat_id))")
+        add_col("ax_reply", "pos", "INTEGER NOT NULL DEFAULT 0")
         add_col("afk_config", "offline_on", "INTEGER NOT NULL DEFAULT 0")
         add_col("afk_config", "media_type", "TEXT")
         add_col("afk_config", "media_id", "TEXT")
@@ -2887,7 +2891,7 @@ MAX_SCHEDULE_DAYS = 30
 
 BIZ_COMMANDS = {
     ".axclerate", ".axstop", ".axpause", ".axresume", ".shh", ".mute", ".panic", ".afk", ".back",
-    ".afkhere", ".later", ".save", ".del", ".tr", ".block", ".nolinks", ".antispam", ".kw", ".snip",
+    ".afkhere", ".later", ".save", ".del", ".tr", ".block", ".nolinks", ".antispam", ".kw", ".snip", ".axreply",
 }
 _RESERVED = {c[1:] for c in BIZ_COMMANDS}
 
@@ -2914,6 +2918,9 @@ def load_runtime_state():
     _RULES.clear()
     _TRIGGERS.clear()
     with db() as con:
+        _AXREPLY.clear()
+        for r in con.execute("SELECT connection_id, chat_id FROM ax_reply"):
+            _AXREPLY.add((r["connection_id"], r["chat_id"]))
         for r in con.execute("SELECT * FROM shh_chats"):
             _SHH[(r["connection_id"], r["chat_id"])] = {
                 "until": r["until"], "words": json.loads(r["allow_words"] or "[]"),
@@ -3089,16 +3096,19 @@ _AX_SENDERS = {
 }
 
 
-async def _ax_send(cid, chat_id, item):
+async def _ax_send(cid, chat_id, item, reply_to=None):
+    extra = {}
+    if reply_to:
+        extra["reply_parameters"] = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True)
     for _ in range(5):
         try:
             if isinstance(item, str):
-                return await bot.send_message(chat_id, item, business_connection_id=cid, parse_mode=None)
+                return await bot.send_message(chat_id, item, business_connection_id=cid, parse_mode=None, **extra)
             meth, arg = _AX_SENDERS[item["t"]]
             kw = {arg: item["id"]}
             if item.get("c") and item["t"] not in ("sticker", "video_note"):
                 kw.update(caption=item["c"], parse_mode=None)
-            return await getattr(bot, meth)(chat_id, business_connection_id=cid, **kw)
+            return await getattr(bot, meth)(chat_id, business_connection_id=cid, **kw, **extra)
         except TelegramRetryAfter as e:
             await asyncio.sleep(e.retry_after + 0.5)
     raise RuntimeError("Telegram flood limit")
@@ -3219,6 +3229,10 @@ async def cmd_axclerate(message, cid, uid, rest, cmd):
 async def cmd_axctl(message, cid, uid, rest, cmd):
     await _delete_biz(cid, [message.message_id])
     job = _AX_BY_CHAT.get((cid, message.chat.id))
+    if cmd == ".axstop" and axreply_stop((cid, message.chat.id)):
+        await notice(uid, f"{E('ok')} {sc('Auto repeat reply is off')} ({chat_link(message.chat)})", ttl=8)
+        if not job:
+            return
     if not job:
         return await notice(uid, f"{E('warn')} {sc('Nothing is running in that chat.')}", ttl=8)
     if cmd == ".axstop":
@@ -3237,6 +3251,68 @@ async def cmd_axctl(message, cid, uid, rest, cmd):
 # ---------------------------------------------------------------------------------
 # Silent chat (.shh) and per-chat rules (.block / .nolinks / .antispam)
 # ---------------------------------------------------------------------------------
+# ---- .Axreply: each incoming message gets the next saved item, as a swipe reply --------
+_AXREPLY = set()          # (cid, chat_id) with auto reply switched on
+_AXREPLY_TASKS = {}       # (cid, chat_id) -> replies waiting to be sent
+_AXREPLY_LOCKS = {}       # (cid, chat_id) -> keeps replies in order
+_AXREPLY_TIMES = {}       # (cid, chat_id) -> times of recent replies
+AXREPLY_MAX_PER_MIN = 30  # safety stop: two auto-repliers would otherwise loop forever
+
+
+def axreply_stop(key):
+    was_on = key in _AXREPLY
+    _AXREPLY.discard(key)
+    for task in _AXREPLY_TASKS.pop(key, set()):
+        task.cancel()
+    with db() as con:
+        con.execute("DELETE FROM ax_reply WHERE connection_id=? AND chat_id=?", key)
+    return was_on
+
+
+async def _axreply_send(key, item, message_id):
+    try:
+        async with _AXREPLY_LOCKS.setdefault(key, asyncio.Lock()):
+            await _ax_send(key[0], key[1], item, reply_to=message_id)
+    except Exception:
+        logging.exception("axreply failed")
+
+
+def axreply_trigger(key, uid, message_id):
+    """Pick the next item (the list starts over at the end) and reply to this message."""
+    items = ax_get(uid)["messages"]
+    if not items:
+        return
+    t = time.monotonic()
+    recent = [x for x in _AXREPLY_TIMES.get(key, []) if t - x < 60]
+    if len(recent) >= AXREPLY_MAX_PER_MIN:
+        return
+    _AXREPLY_TIMES[key] = recent + [t]
+    with db() as con:
+        r = con.execute("SELECT pos FROM ax_reply WHERE connection_id=? AND chat_id=?", key).fetchone()
+        pos = r["pos"] if r else 0
+        con.execute("UPDATE ax_reply SET pos=? WHERE connection_id=? AND chat_id=?", (pos + 1, *key))
+    task = asyncio.create_task(_axreply_send(key, items[pos % len(items)], message_id))
+    tasks = _AXREPLY_TASKS.setdefault(key, set())
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+
+
+async def cmd_axreply(message, cid, uid, rest, cmd):
+    key = (cid, message.chat.id)
+    await _delete_biz(cid, [message.message_id])
+    if rest.strip().lower() in ("off", "stop"):
+        axreply_stop(key)
+        return await notice(uid, f"{E('ok')} {sc('Auto repeat reply is off')} ({chat_link(message.chat)})", ttl=8)
+    if not ax_get(uid)["messages"]:
+        return await notice(uid, f"{E('warn')} {sc('No messages set. Open Repeated Message in the bot menu.')}", ttl=12)
+    _AXREPLY.add(key)
+    with db() as con:
+        con.execute("INSERT OR REPLACE INTO ax_reply(connection_id, chat_id, pos) VALUES(?,?,0)", key)
+    log_activity(uid, "axreply on", message.chat.id, plain_label(message.chat))
+    await notice(uid, f"{E('bolt')} {sc('Auto repeat reply is on')} ({chat_link(message.chat)})\n"
+                      f"<code>.Axreply off</code> / <code>.Axstop</code>", ttl=12)
+
+
 def shh_save(key):
     cfg = _SHH[key]
     with db() as con:
@@ -3496,6 +3572,9 @@ async def incoming_guard(message: Message):
         cache_business_message(message, owner)
     except Exception:
         logging.exception("could not cache message")
+    if key in _AXREPLY:
+        axreply_trigger(key, owner, message.message_id)
+        return
     await auto_replies(message, owner)
 
 
@@ -3545,6 +3624,83 @@ async def incoming_edited(message: Message):
         logging.exception("could not deliver an edited message")
 
 
+_DELIVER_LOCKS = {}       # owner id -> lock, one delivery at a time
+BULK_DELETE = 10          # more than this at once: texts go into a single file
+
+
+def _drop_cached(rows):
+    with db() as con:
+        con.executemany("DELETE FROM msg_cache WHERE connection_id=? AND chat_id=? AND message_id=?",
+                        [(r["connection_id"], r["chat_id"], r["message_id"]) for r in rows])
+
+
+async def _retry_flood(make_call):
+    while True:
+        try:
+            return await make_call()
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after + 1)
+
+
+async def deliver_deleted(owner):
+    lock = _DELIVER_LOCKS.setdefault(owner, asyncio.Lock())
+    async with lock:
+        await asyncio.sleep(2)    # a cleared chat can arrive as several updates
+        with db() as con:
+            rows = con.execute(
+                "SELECT m.* FROM msg_cache m JOIN business_connections b ON b.connection_id=m.connection_id "
+                "WHERE b.owner_id=? AND m.deleted=1 ORDER BY m.chat_id, m.message_id", (owner,)).fetchall()
+        if not rows:
+            return
+        with use_lang(owner):
+            if len(rows) > BULK_DELETE:
+                texts = [r for r in rows if not r["file_id"]]
+                if texts:
+                    body = "\n\n".join(
+                        f"[{fmt_dt(datetime.fromisoformat(r['sent_at']))}] {r['sender_name']} "
+                        f"(chat {r['chat_id']}):\n{r['text'] or ''}" for r in texts)
+                    doc = BufferedInputFile(body.encode("utf-8"), filename="deleted_messages.txt")
+                    try:
+                        await _retry_flood(lambda: bot.send_document(
+                            owner, doc, caption=f"{E('trash')} <b>{sc('Deleted messages')}</b>: {len(texts)}"))
+                        _drop_cached(texts)
+                    except Exception:
+                        logging.exception("could not send the deleted messages file")
+                        return
+                rows = [r for r in rows if r["file_id"]]
+            for r in rows:
+                header = "\n".join([
+                    f"{E('trash')} <b>{sc('Deleted message')}</b>",
+                    row("user", "From", name_link(r["sender_id"], r["sender_username"], r["sender_name"])),
+                    row("time", "Sent", fmt_local(datetime.fromisoformat(r["sent_at"]).timestamp(), owner)),
+                ])
+                payload = {"kind": r["kind"], "text": r["text"], "file_id": r["file_id"]}
+                try:
+                    await _retry_flood(lambda: send_payload(owner, payload, header))
+                except TelegramBadRequest:
+                    logging.exception("deleted message can no longer be sent, skipping")
+                except Exception:
+                    logging.exception("delivery paused, the rest stays queued")
+                    return
+                _drop_cached([r])
+                await asyncio.sleep(1)
+
+
+def start_delivery(owner):
+    task = asyncio.create_task(deliver_deleted(owner))
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+
+
+def resume_deliveries():
+    with db() as con:
+        owners = [r["owner_id"] for r in con.execute(
+            "SELECT DISTINCT b.owner_id FROM msg_cache m JOIN business_connections b "
+            "ON b.connection_id=m.connection_id WHERE m.deleted=1")]
+    for owner in owners:
+        start_delivery(owner)
+
+
 @dp.deleted_business_messages()
 async def on_deleted(event: BusinessMessagesDeleted):
     cid = event.business_connection_id
@@ -3552,36 +3708,31 @@ async def on_deleted(event: BusinessMessagesDeleted):
     if owner is None or event.chat.type != "private":
         return
     ids = list(event.message_ids)
-    marks = ",".join("?" * len(ids))
+    found = 0
     with db() as con:
-        rows = con.execute(
-            f"SELECT * FROM msg_cache WHERE connection_id=? AND chat_id=? AND message_id IN ({marks}) "
-            f"ORDER BY message_id", (cid, event.chat.id, *ids)).fetchall()
-        con.execute(f"DELETE FROM msg_cache WHERE connection_id=? AND chat_id=? AND message_id IN ({marks})",
-                    (cid, event.chat.id, *ids))
-    if not rows:
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            found += con.execute(
+                f"UPDATE msg_cache SET deleted=1 WHERE connection_id=? AND chat_id=? AND message_id IN ({marks})",
+                (cid, event.chat.id, *chunk)).rowcount
+    logging.info("DELETED update: chat=%s ids=%d saved_copies=%d", event.chat.id, len(ids), found)
+    if not found:
         return
-    with use_lang(owner):
-        if not has_pro(owner):
-            if time.time() - _UPSELL_LAST.get(owner, 0) > 6 * 3600:
-                _UPSELL_LAST[owner] = time.time()
+    if not has_pro(owner):
+        with db() as con:
+            con.execute("DELETE FROM msg_cache WHERE connection_id=? AND chat_id=? AND deleted=1",
+                        (cid, event.chat.id))
+        if time.time() - _UPSELL_LAST.get(owner, 0) > 6 * 3600:
+            _UPSELL_LAST[owner] = time.time()
+            with use_lang(owner):
                 await notice(owner, "\n".join([
                     bq(f"{E('lock')} {sc('A message was deleted in one of your chats')}"),
                     sc("Your free trial has ended. Premium saves deleted messages for you.")]),
                     ttl=60, reply_markup=back_keyboard([btn("Buy Premium", "pay", style="primary", callback_data="buy")]))
-            return
-        for r in rows:
-            try:
-                sent_at = datetime.fromisoformat(r["sent_at"]).timestamp()
-                header = "\n".join([
-                    f"{E('trash')} <b>{sc('Deleted message')}</b>",
-                    row("user", "From", name_link(r["sender_id"], r["sender_username"], r["sender_name"])),
-                    row("time", "Sent", fmt_local(sent_at, owner)),
-                ])
-                await send_payload(owner, {"kind": r["kind"], "text": r["text"], "file_id": r["file_id"]}, header)
-            except Exception:
-                logging.exception("could not deliver a deleted message")
-        log_activity(owner, "deleted saved", event.chat.id, plain_label(event.chat), f"{len(rows)} message(s)")
+        return
+    log_activity(owner, "deleted saved", event.chat.id, plain_label(event.chat), f"{found} message(s)")
+    start_delivery(owner)
 
 
 # ---------------------------------------------------------------------------------
@@ -3959,6 +4110,8 @@ async def do_panic(uid):
     for job in jobs:
         job.task.cancel()
     mine = {c for c, o in _CONN_OWNER.items() if o == uid}
+    for key in [k for k in list(_AXREPLY) if k[0] in mine]:
+        axreply_stop(key)
     keys = [k for k in list(_SHH) if k[0] in mine]
     for key in keys:
         shh_drop(key)
@@ -4004,7 +4157,7 @@ _BIZ_HANDLERS = {
     ".shh": cmd_shh, ".mute": cmd_shh, ".panic": cmd_panic, ".afk": cmd_afk, ".back": cmd_afk,
     ".afkhere": cmd_afkhere, ".later": cmd_later, ".save": cmd_save, ".del": cmd_del, ".tr": cmd_tr,
     ".block": cmd_block, ".nolinks": cmd_rule_toggle, ".antispam": cmd_rule_toggle,
-    ".kw": cmd_kw, ".snip": cmd_snip,
+    ".kw": cmd_kw, ".snip": cmd_snip, ".axreply": cmd_axreply,
 }
 
 
@@ -4118,6 +4271,7 @@ def ax_text(uid):
         SEP,
         f"{E('bolt')} {sc('In any chat send:')}",
         "<code>.Axclerate</code>  <code>.Axpause</code>  <code>.Axresume</code>  <code>.Axstop</code>",
+        "<code>.Axreply</code>  <code>.Axreply off</code>",
         "<code>.Axclerate 10 0.5-2 hi | hello</code>",
         f"{E('warn')} <b>{esc(AX_WARNING)}</b>",
     ]
@@ -4523,6 +4677,7 @@ def help_text():
     return "\n".join([
         bq(f"{E('play')} {sc('Commands for your chats')}"), "",
         "<code>.Axclerate</code> <code>.Axpause</code> <code>.Axresume</code> <code>.Axstop</code>",
+        "<code>.Axreply</code> <code>.Axreply off</code>",
         "<code>.shh</code> <code>.shh 30m</code> <code>.shh allow w | w</code>",
         "<code>.shh allowmedia photo</code> <code>.shh log</code>",
         "<code>.afk 2h text</code> <code>.back</code> <code>.afkhere text</code>",
@@ -5068,7 +5223,8 @@ async def expire_shh():
 def purge_old():
     cutoff = (now() - timedelta(hours=DELETED_CACHE_HOURS)).isoformat()
     with db() as con:
-        con.execute("DELETE FROM msg_cache WHERE sent_at<?", (cutoff,))
+        con.execute("DELETE FROM msg_cache WHERE sent_at<? AND deleted=0", (cutoff,))
+        con.execute("DELETE FROM msg_cache WHERE sent_at<?", ((now() - timedelta(hours=DELETED_CACHE_HOURS + 168)).isoformat(),))
         con.execute("DELETE FROM activity WHERE ts<?", (time.time() - 30 * 86400,))
 
 
@@ -5393,6 +5549,7 @@ async def main():
     load_runtime_state()
     load_emoji_ids()
     clean_temp_media()
+    resume_deliveries()
     _TASKS.add(asyncio.create_task(backup_loop()))
     _TASKS.add(asyncio.create_task(housekeeping_loop()))
     if ANNOUNCE_TRIAL_ON_START:
